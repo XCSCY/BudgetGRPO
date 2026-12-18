@@ -1,0 +1,84 @@
+{
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "arms": [
+    "budgetgrpo",
+    "stratified"
+  ],
+  "max_steps": 8,
+  "context": 2048,
+  "greedy": true,
+  "device": "cpu",
+  "dtype": "bfloat16",
+  "threads": 6,
+  "split_sha256": {
+    "grpo/train": "4e6d441e1a432223741b2968d1622d1e77ab855a7d8fe9275cd7df2bbf5565bf",
+    "grpo/validation": "11e0e15ec9fe6911c7c5b8e8525ad06a0b020367e58461e6ab1baa3cdbe73d61",
+    "evaluation/tasks": "d99112a20ef47534c27a32e4b38229bf048dcc6b06fef2e3e919aac3093662f5"
+  },
+  "base": {
+    "chat_template.jinja": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+    "config.json": "ed1c1723241f23f7f4e23430759cbd7dcfb4103cbdfe052bfe7626b57c2615b4",
+    "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
+    "model.safetensors-00001-of-00001.safetensors": "aa33250c4fc64891ddfaba3a314fd9542ea371843c387178b425fbcc5ed680b1",
+    "model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+    "preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
+    "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "tokenizer_config.json": "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c",
+    "video_preprocessor_config.json": "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13",
+    "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003"
+  },
+  "search": {
+    "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+    "weights": "a4ef0f60922480835f98814584573fbb91047618450bbe38de83d5e13893f9a9"
+  },
+  "adapters": {
+    "seed-42/budgetgrpo": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "174dba1e90586af3dcf1ebf6fe1a58f40fdce6c0381d12ec3620171ae039faf6"
+    },
+    "seed-42/stratified": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "d1fbe95b4fcd681aaf3b5230a5f774498a41de3b89022112e60e60e449a29406"
+    },
+    "seed-43/budgetgrpo": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "d848e14d168e6a6122adcc33a0a736bb89a93a347ce75db89f84e5c16b42ae79"
+    },
+    "seed-43/stratified": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "738b190e91bd23772213810e32678c2fb3a0de4cfe44d10ac03924e8d15a1ad7"
+    },
+    "seed-44/budgetgrpo": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "3a2c47be494495434918ae831bb9c64a6c394d5e05899c40953efc2a0753142c"
+    },
+    "seed-44/stratified": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "d1d4c8281ad74691442e1e050fb6535897719f667e621a1acdab8671701d6eb4"
+    }
+  },
+  "packages": {
+    "torch": "2.10.0+cu128",
+    "peft": "0.22.0",
+    "transformers": "5.16.1"
+  },
+  "code": {
+    "__init__.py": "7f59d77d0b02dc6731f21fd8f6392d41cbf44c64e7806f286ab9ccb5b52b0965",
+    "__main__.py": "95d4c44c26d3f903ce72918dc9062c238f500ef51cd13634f182216500f7675a",
+    "acceptance.py": "0908737d57d19c151a317014f837f05641d2fa2118775e5095e1eab42ed0d36d",
+    "core.py": "5a7088ca8b878672c3994af5e4692ce5a1df41cc3d18eaed92104954498d5b2d",
+    "experiment.py": "6f318af21e6b6264018f2db0c4f96673b24dae9b4238d11b7b577d20f7b9c74f",
+    "menu.py": "7ac5627b556d7f2a9a2f4d5f1e79dbfa13b7283507307306a8df76180a70fba6",
+    "menu_sft.py": "5ff8597d2a903896ed64a500dec6da1fe3c7e636e928b5430d3129c7e30d695a",
+    "policy.py": "d5456e9d554a193ba9ebbd3b8629762a59063f1d9d031e2e4ccb844c81de5d0c",
+    "prefix.py": "780daa70e5282d2218a6db0fcda1cf32d713c80f69ad35a1b689917f62d7cf67",
+    "report.py": "a259379cbc662573ddc62649ed2a5e07993c316212ceb636ad0e5d78708e28a4",
+    "sft_pilot.py": "ebff11ae06e52a820b4115ff23ef98c5cbfdc3bc3cf63b5bd2b027f29e76282a",
+    "shopping.py": "00fbc615d3ea69d75878531b5c24da199d67047d1f16a8d4462862958ca82e7a",
+    "study.py": "1427b2f99ea22ad53d48381060435d8c2eb2a3acaf7a24efd88157482a400001"
+  }
+}
