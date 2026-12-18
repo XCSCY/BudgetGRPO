@@ -17,6 +17,10 @@ With greedy inference, the stratified arm solved six fewer tasks on seed 42, six
 
 [Protocol](docs/evaluation.md) · [Held-out results](docs/heldout-review.json) · [Validation replay](docs/validation-review.json) · [Training study](docs/stratified.md) · [Interactive dashboard in Chinese](docs/results.html) (download and open locally)
 
+## Six-block LoRA pilot
+
+Training all six attention blocks increased trainable parameters from 69,632 to 417,792. All 24 LoRA matrices changed in both arms. Independent and stratified sampling yielded 7 and 10 informative groups out of 12, respectively. After four optimizer steps per arm, all 50 validation outcomes and rewards matched the starting policy (27 successes). This single-seed pilot did not repeat held-out inference. See the [run details](docs/cloud-pilot.md) and [aggregate report](docs/cloud-pilot.json).
+
 ## GRPO with frozen search
 
 The original model selects a search query greedily. A tuned adapter handles subsequent actions and receives all GRPO gradients. Three seeds and four arms used 1,152 training rollouts plus 144 shared warmup rollouts. Each run used the same 50 validation tasks.
