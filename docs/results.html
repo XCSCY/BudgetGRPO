@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BudgetGRPO · 分层采样与购物成功率</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#132e3b;--teal:#006f64;--blue:#486088;--rule:#d5dfdf;--muted:#506871;--amber:#c5682d}
+body{margin:0;background:#f3f6f5;color:var(--ink);font:15px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1120px;margin:auto;padding:24px 32px}
+header,.line,.filter,.top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+header{padding-bottom:16px;border-bottom:1px solid var(--rule)}
+header strong{font-size:20px;letter-spacing:-.7px}
+header b{border-left:5px solid var(--teal);padding-left:9px}
+small,.note,footer{color:var(--muted);font-size:13px}
+h1{font-size:clamp(23px,3vw,32px);letter-spacing:-.6px;line-height:1.4;margin:0 0 6px}
+h2{font-size:18px;margin:0}
+p{margin:0}
+.top{padding:21px 0 18px;flex-wrap:wrap}
+.controls{display:flex;flex-wrap:wrap;gap:8px}
+.filter{background:#e3ebeb;padding:4px;border-radius:9px;gap:2px}
+button{font:inherit;color:var(--muted);border:none;border-radius:6px;background:none;padding:6px 14px;cursor:pointer}
+button:hover{background:#edf3f2}
+button[aria-pressed=true]{background:var(--ink);color:white}
+button:focus-visible{outline:3px solid #e39039;outline-offset:2px}
+article{background:white;border:1px solid var(--rule);border-radius:14px;padding:21px 24px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);padding:19px 0}
+.stats section{padding:0 24px}
+.stats section+section{border-left:1px solid var(--rule)}
+.stats strong{color:var(--teal)}
+.pair{font-size:30px;font-weight:600;letter-spacing:-1px;margin:3px 0}
+.pair span{font-size:19px;color:#86999e;vertical-align:3px;margin:0 12px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:16px}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin:14px 0;color:var(--muted)}
+i{display:inline-block;width:10px;height:10px;margin-right:5px;border-radius:2px}
+.useful{background:var(--teal)}.same{background:#f2ad68}.invalid{background:#aa3656}
+.strip{display:flex;height:19px;gap:2px;margin:6px 0 15px}
+.strip div{border-radius:2px;flex:1}
+.label{display:flex;justify-content:space-between;font-size:14px}
+.row{display:grid;grid-template-columns:58px 1fr 44px;align-items:center;gap:10px;font-size:13px;margin:9px 0;padding:3px 0}
+.row.active{font-weight:700;color:var(--teal)}
+.track{height:18px;position:relative;background:linear-gradient(90deg,transparent 49.8%,#a3b4b7 49.8% 50.2%,transparent 50.2%)}
+.interval{position:absolute;background:#8394b0;top:7px;height:4px;border-radius:3px}
+.marker{position:absolute;top:3px;width:12px;height:12px;transform:translate(-50%);border-radius:50%;background:var(--blue);box-shadow:0 0 0 2px white}
+.active .interval,.active .marker{background:var(--teal)}
+.axis{display:flex;justify-content:space-between;margin:0 54px 0 68px;font-size:11px;color:var(--muted)}
+.callout{border-left:4px solid var(--teal);background:#e3f0ec;padding:13px 18px;margin:16px 0}
+footer{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+a{color:var(--teal)}
+@media(max-width:820px){main{padding:16px}.grid{grid-template-columns:1fr}.stats{grid-template-columns:1fr;padding:0}.stats section{padding:13px 18px}.stats section+section{border-left:0;border-top:1px solid var(--rule)}.pair{font-size:25px;margin:0}article{padding:18px}header small{font-size:11px}button{padding:5px 11px}.strip{gap:1px}.legend{gap:9px}}
+@media print{main{padding:0}*{print-color-adjust:exact}footer a{display:none}}
+</style>
+<main>
+<header><strong><b>Budget</b>GRPO</strong><small>Qwen3.5-2B &nbsp; / &nbsp; ShopSimulator v2.1</small></header>
+<div class="top">
+  <div><h1>减少重复尝试，能多买对几次？</h1>
+    <p class="note">固定训练预算与搜索策略 · 严格成功要求买到指定商品及规格</p></div>
+  <div class="controls">
+    <div class="filter" id="datasets" role="group" aria-label="评测题集"></div>
+    <div class="filter" id="seeds" role="group" aria-label="随机种子">
+      <button>全部种子</button><button>42</button><button>43</button><button>44</button>
+    </div>
+  </div>
+</div>
+<div class="line" style="margin-bottom:8px"><small>独立采样 → <strong style="color:var(--teal)">分层采样</strong></small><small id="budget"></small></div>
+<article class="stats" aria-live="polite" id="stats"></article>
+<div class="grid">
+<article>
+  <h2>训练组的奖励分布</h2>
+  <div class="legend"><span><i class="useful"></i>有学习信号</span><span><i class="same"></i>奖励恒定</span><span><i class="invalid"></i>反馈无效</span></div>
+  <div id="groups"></div>
+  <p class="note">每格表示一个任务组，按结果归类排列。有效组要求全部反馈有效，且组内奖励有差异。</p>
+</article>
+<article>
+  <h2>购物成功率差与 95% 区间</h2>
+  <p class="note" style="margin-top:10px">分层采样减去独立采样，单位为百分点</p>
+  <div id="chart"></div>
+  <div class="axis"><span id="min"></span><span>0</span><span id="max"></span></div>
+  <p class="note" style="margin-top:9px">圆点为观测差值。按题配对重采样，汇总时同一道题的三个种子一起抽取。</p>
+</article>
+</div>
+<p class="callout" id="conclusion" aria-live="polite"></p>
+<footer><span id="note"></span>
+<span><a href="https://github.com/XCSCY/BudgetGRPO/blob/main/docs/evaluation.md">评测协议</a> · <a id="report">配对数据</a></span></footer>
+</main>
+<script type="application/json" id="data">
+{"training":{"42":{"budgetgrpo":{"single_path_groups":4,"informative":17,"invalid":0,"groups":24,"rollouts":96},"stratified":{"single_path_groups":2,"informative":18,"invalid":0,"groups":24,"rollouts":96}},"43":{"budgetgrpo":{"single_path_groups":4,"informative":20,"invalid":0,"groups":24,"rollouts":96},"stratified":{"single_path_groups":2,"informative":20,"invalid":0,"groups":24,"rollouts":96}},"44":{"budgetgrpo":{"single_path_groups":2,"informative":18,"invalid":0,"groups":24,"rollouts":96},"stratified":{"single_path_groups":1,"informative":20,"invalid":1,"groups":24,"rollouts":96}}},"reports":{"heldout":{"tasks":200,"runs":[{"seed":42,"original":{"tasks":200,"wins":0,"losses":0,"delta":0.0,"delta_ci95":[0.0,0.0],"mcnemar_p":1.0,"successes":118,"valid":198,"mean_valid_reward":0.4110712483889567},"stratified":{"tasks":200,"wins":0,"losses":6,"delta":-0.03,"delta_ci95":[-0.055,-0.01],"mcnemar_p":0.03125,"successes":112,"valid":198,"mean_valid_reward":0.37839402977423814},"reward_changes":{"paired_valid":198,"improved":5,"declined":9,"mean_delta":-0.03267721861471862}},{"seed":43,"original":{"tasks":200,"wins":0,"losses":0,"delta":0.0,"delta_ci95":[0.0,0.0],"mcnemar_p":1.0,"successes":110,"valid":197,"mean_valid_reward":0.3426637359925749},"stratified":{"tasks":200,"wins":9,"losses":3,"delta":0.03,"delta_ci95":[-0.005,0.065],"mcnemar_p":0.14599609375,"successes":116,"valid":198,"mean_valid_reward":0.38859875560396395},"reward_changes":{"paired_valid":197,"improved":15,"declined":5,"mean_delta":0.05222232293932802}},{"seed":44,"original":{"tasks":200,"wins":0,"losses":0,"delta":0.0,"delta_ci95":[0.0,0.0],"mcnemar_p":1.0,"successes":118,"valid":198,"mean_valid_reward":0.4253736473788557},"stratified":{"tasks":200,"wins":2,"losses":2,"delta":0.0,"delta_ci95":[-0.02,0.02],"mcnemar_p":1.0,"successes":118,"valid":198,"mean_valid_reward":0.4336979619531703},"reward_changes":{"paired_valid":198,"improved":5,"declined":2,"mean_delta":0.008324314574314574}}],"success_rate":{"budgetgrpo":0.5766666666666667,"stratified":0.5766666666666667},"delta":0.0,"task_bootstrap_ci95":[-0.011666666666666665,0.011666666666666665],"split":"evaluation/tasks","manifest_sha256":"ab4e1d7cd3d086e54f8f4475976ace9da3db7c433f76cb2879f7d7cbc81d7b54"},"validation":{"tasks":50,"runs":[{"seed":42,"original":{"tasks":50,"wins":0,"losses":0,"delta":0.0,"delta_ci95":[0.0,0.0],"mcnemar_p":1.0,"successes":26,"valid":50,"mean_valid_reward":0.40493124999999996},"stratified":{"tasks":50,"wins":2,"losses":2,"delta":0.0,"delta_ci95":[-0.08,0.08],"mcnemar_p":1.0,"successes":26,"valid":50,"mean_valid_reward":0.4187293269230769},"reward_changes":{"paired_valid":50,"improved":3,"declined":3,"mean_delta":0.013798076923076925}},{"seed":43,"original":{"tasks":50,"wins":0,"losses":0,"delta":0.0,"delta_ci95":[0.0,0.0],"mcnemar_p":1.0,"successes":26,"valid":50,"mean_valid_reward":0.39147612179487185},"stratified":{"tasks":50,"wins":2,"losses":0,"delta":0.04,"delta_ci95":[0.0,0.1],"mcnemar_p":0.5,"successes":28,"valid":50,"mean_valid_reward":0.44333028846153844},"reward_changes":{"paired_valid":50,"improved":4,"declined":1,"mean_delta":0.051854166666666666}},{"seed":44,"original":{"tasks":50,"wins":0,"losses":0,"delta":0.0,"delta_ci95":[0.0,0.0],"mcnemar_p":1.0,"successes":27,"valid":50,"mean_valid_reward":0.4270177884615385},"stratified":{"tasks":50,"wins":2,"losses":1,"delta":0.02,"delta_ci95":[-0.04,0.08],"mcnemar_p":1.0,"successes":28,"valid":50,"mean_valid_reward":0.4472886217948718},"reward_changes":{"paired_valid":50,"improved":3,"declined":1,"mean_delta":0.020270833333333335}}],"success_rate":{"budgetgrpo":0.5266666666666667,"stratified":0.5466666666666667},"delta":0.02,"task_bootstrap_ci95":[-0.02,0.06666666666666667],"split":"grpo/validation","manifest_sha256":"ab4e1d7cd3d086e54f8f4475976ace9da3db7c433f76cb2879f7d7cbc81d7b54"}}}
+</script>
+<script>
+const byId=id=>document.getElementById(id);
+const {training,reports}=JSON.parse(byId('data').textContent);
+const signed=n=>(n>0?"+":"")+Number(n.toFixed(2));
+const names={heldout:'盲测',validation:'验证'};
+const keys=Object.keys(reports);
+let split=keys[0], index=0;
+keys.forEach(k=>{
+  const button=document.createElement('button');
+  button.textContent=names[k]+' '+reports[k].tasks+' 题';
+  byId('datasets').append(button);
+});
+function render(){
+  document.querySelectorAll('#datasets button').forEach((b,i)=>b.setAttribute("aria-pressed",keys[i]===split));
+  document.querySelectorAll('#seeds button').forEach((b,i)=>b.setAttribute("aria-pressed",i===index));
+  const {tasks,runs,delta,task_bootstrap_ci95}=reports[split];
+  const selected=index?[runs[index-1]]:runs, count=selected.length;
+  const sum=f=>selected.reduce((n,row)=>n+f(row),0);
+  const total=sum(r=>training[r.seed].budgetgrpo.groups);
+  const [a,b]=['budgetgrpo','stratified'].map(arm=>[
+    ...['single_path_groups','informative','invalid'].map(k=>sum(r=>training[r.seed][arm][k])),
+    sum(r=>r[arm==='budgetgrpo'?'original':arm].successes)
+  ]);
+  byId('budget').textContent='每种策略 '+sum(r=>training[r.seed].budgetgrpo.rollouts)+' 条训练轨迹 · '+total+' 个任务组';
+  const rate=n=>(100*n/(tasks*count)).toFixed(2)+'%';
+  const metric=(title,x,y,description)=>'<section>'+title+'<div class="pair">'+x+'<span>→</span><strong>'+y+'</strong></div><small>'+description+'</small></section>';
+  byId('stats').innerHTML=metric('完全重复的组',a[0],b[0],'同组全部轨迹的动作序列一致')+
+    metric('有效训练组',a[1],b[1],'有效占比 '+(100*a[1]/total).toFixed(1)+'% → '+(100*b[1]/total).toFixed(1)+'%')+
+    metric((index?'':'平均')+names[split]+'成功率',rate(a[3]),rate(b[3]),index?a[3]+'/'+tasks+' → '+b[3]+'/'+tasks:'每个种子分别计算，再取平均');
+  byId('groups').innerHTML=[a,b].map((v,k)=>{
+    const label=(k?'分层':'独立')+'采样', text=v[1]+' 有效 · '+(total-v[1]-v[2])+' 恒定 · '+v[2]+' 无效';
+    return '<div class="label"><b>'+label+'</b><span>'+text+'</span></div><div class="strip" aria-hidden="true">'+
+      Array.from({length:total},(_,i)=>'<div class="'+(i<v[1]?'useful':i<total-v[2]?'same':'invalid')+'"></div>').join('')+'</div>';
+  }).join('');
+  const intervals=[['汇总',delta,task_bootstrap_ci95],...runs.map(r=>['种子 '+r.seed,r.stratified.delta,r.stratified.delta_ci95])];
+  const limit=Math.max(10,...intervals.flatMap(r=>r[2].map(n=>Math.ceil(Math.abs(n)*100))));
+  const pos=n=>50+n*5000/limit;
+  byId('min').textContent='−'+limit;
+  byId('max').textContent='+'+limit;
+  byId('chart').innerHTML=intervals.map(([name,d,[lo,hi]],i)=>{
+    const desc=name+' '+signed(100*d)+'，区间 '+signed(100*lo)+' 至 '+signed(100*hi)+' 个百分点';
+    return '<div class="row '+(index===i?'active':'')+'" role="img" aria-label="'+desc+'" title="'+desc+'"><span>'+name+'</span><div class="track">'+
+      '<div class="interval" style="left:'+pos(lo)+'%;width:'+(pos(hi)-pos(lo))+'%"></div><div class="marker" style="left:'+pos(d)+'%"></div></div><span>'+signed(100*d)+'</span></div>';
+  }).join('');
+  const [,d,[lo,hi]]=intervals[index], paired=selected[0].stratified;
+  byId('conclusion').textContent=(index?'种子 '+selected[0].seed+' 有 '+paired.wins+' 题改善、'+paired.losses+' 题退步。':'三个种子汇总。')+
+    names[split]+'成功率差为 '+signed(100*d)+' 个百分点，95% 区间为 '+signed(100*lo)+' 至 '+signed(100*hi)+' 个百分点。'+
+    (lo<=0&&hi>=0?'区间包含零，尚不能确认提升。':'');
+  byId('note').textContent=split==='heldout'?'模型与协议在盲测前冻结。每道题的六次交互按题配对。':'验证题多次用于实验分析，请以独立盲测判断泛化表现。';
+  byId('report').href='https://github.com/XCSCY/BudgetGRPO/blob/main/docs/'+split+'-review.json';
+}
+document.querySelectorAll('#seeds button').forEach((b,i)=>b.addEventListener('click',()=>{index=i;render()}));
+document.querySelectorAll('#datasets button').forEach((b,i)=>b.addEventListener('click',()=>{split=keys[i];render()}));
+render();
+</script>
+</html>

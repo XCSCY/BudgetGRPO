@@ -4,16 +4,18 @@
 
 How many attempts should a shopping agent spend on each task? BudgetGRPO selects tasks from prior feedback and distributes a fixed number of rollout slots across them. It includes a standard-library simulator, a single-device PyTorch reference trainer and a separate ShopSimulator adapter.
 
-## Stratified sampling within a task
+## Fewer duplicate training groups, unchanged held-out success
 
-For each decision, we split the unit interval into equal strata and randomly assign one draw from each stratum to a rollout. Task selection and budget rules stay the same. Each arm used 288 training rollouts over three seeds.
+**Both arms averaged 57.67% strict success on 200 held-out tasks.** Stratifying the random draws for each training decision reduced groups with one unique path from 10/72 to 5/72. Informative groups rose from 55/72 to 58/72. Each arm used 288 training rollouts over three seeds, with the same scheduler and frozen search policy.
 
-| Sampling | Groups with one unique path | Informative groups | Successes by seed | Mean success rate |
-|---|---:|---:|---|---:|
-| Independent | 10/72 | 55/72 | 26, 26, 27 | 52.67% |
-| Stratified | 5/72 | 58/72 | 26, 28, 28 | 54.67% |
+| Split | Independent | Stratified | Difference (pp) | Task-paired 95% CI (pp) |
+|---|---:|---:|---:|---:|
+| Validation, 50 tasks reused during development | 52.67% | 54.67% | +2.00 | [−2.00, +6.67] |
+| Held-out, 200 tasks evaluated once after freezing | 57.67% | 57.67% | 0.00 | [−1.17, +1.17] |
 
-The stratified arm solved one additional task per run on average. All runs used the same 50 validation tasks. Each seed's paired 95% interval for the success rate difference includes zero. Stratification remains optional. See the [experiment](docs/stratified.md) and [paired results](docs/stratified-results.json).
+With greedy inference, the stratified arm solved six fewer tasks on seed 42, six more on seed 43 and the same number on seed 44. The bootstrap keeps all six observations of each task together. The study found no average success gain. Stratification remains optional.
+
+[Protocol](docs/evaluation.md) · [Held-out results](docs/heldout-review.json) · [Validation replay](docs/validation-review.json) · [Training study](docs/stratified.md) · [Interactive dashboard in Chinese](docs/results.html) (download and open locally)
 
 ## GRPO with frozen search
 
@@ -52,7 +54,7 @@ After training on 64 additional demonstrations, the selected adapter matched 59/
 | allocation | 288 | 64/72 | 88.89% | 2/12 | 22/50 |
 | budgetgrpo | 288 | 65/72 | 90.28% | 1/12 | 22/50 |
 
-Adaptive selection alone matched the combined strategy's informative group count. All 12 runs changed weights, yet every validation task kept its original reward. The [multi-seed study](docs/multiseed.md) used the same 50 validation tasks throughout. The 200-task test set was held out.
+Adaptive selection alone matched the combined strategy's informative group count. All 12 runs changed weights, yet every validation task kept its original reward. This earlier [multi-seed study](docs/multiseed.md) used only the same 50 validation tasks for evaluation.
 
 The earlier [single-GPU pilot](docs/pilot.md) used a six-task training pool on an RTX 5070 Ti Laptop GPU. Every arm allocated four attempts per task. Mean reward fell from 0.317119 to 0.307181. We compare each experiment with its own device-specific baseline.
 

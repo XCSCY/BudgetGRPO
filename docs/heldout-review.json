@@ -1,0 +1,127 @@
+{
+  "tasks": 200,
+  "runs": [
+    {
+      "seed": 42,
+      "original": {
+        "tasks": 200,
+        "wins": 0,
+        "losses": 0,
+        "delta": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "mcnemar_p": 1.0,
+        "successes": 118,
+        "valid": 198,
+        "mean_valid_reward": 0.4110712483889567
+      },
+      "stratified": {
+        "tasks": 200,
+        "wins": 0,
+        "losses": 6,
+        "delta": -0.03,
+        "delta_ci95": [
+          -0.055,
+          -0.01
+        ],
+        "mcnemar_p": 0.03125,
+        "successes": 112,
+        "valid": 198,
+        "mean_valid_reward": 0.37839402977423814
+      },
+      "reward_changes": {
+        "paired_valid": 198,
+        "improved": 5,
+        "declined": 9,
+        "mean_delta": -0.03267721861471862
+      }
+    },
+    {
+      "seed": 43,
+      "original": {
+        "tasks": 200,
+        "wins": 0,
+        "losses": 0,
+        "delta": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "mcnemar_p": 1.0,
+        "successes": 110,
+        "valid": 197,
+        "mean_valid_reward": 0.3426637359925749
+      },
+      "stratified": {
+        "tasks": 200,
+        "wins": 9,
+        "losses": 3,
+        "delta": 0.03,
+        "delta_ci95": [
+          -0.005,
+          0.065
+        ],
+        "mcnemar_p": 0.14599609375,
+        "successes": 116,
+        "valid": 198,
+        "mean_valid_reward": 0.38859875560396395
+      },
+      "reward_changes": {
+        "paired_valid": 197,
+        "improved": 15,
+        "declined": 5,
+        "mean_delta": 0.05222232293932802
+      }
+    },
+    {
+      "seed": 44,
+      "original": {
+        "tasks": 200,
+        "wins": 0,
+        "losses": 0,
+        "delta": 0.0,
+        "delta_ci95": [
+          0.0,
+          0.0
+        ],
+        "mcnemar_p": 1.0,
+        "successes": 118,
+        "valid": 198,
+        "mean_valid_reward": 0.4253736473788557
+      },
+      "stratified": {
+        "tasks": 200,
+        "wins": 2,
+        "losses": 2,
+        "delta": 0.0,
+        "delta_ci95": [
+          -0.02,
+          0.02
+        ],
+        "mcnemar_p": 1.0,
+        "successes": 118,
+        "valid": 198,
+        "mean_valid_reward": 0.4336979619531703
+      },
+      "reward_changes": {
+        "paired_valid": 198,
+        "improved": 5,
+        "declined": 2,
+        "mean_delta": 0.008324314574314574
+      }
+    }
+  ],
+  "success_rate": {
+    "budgetgrpo": 0.5766666666666667,
+    "stratified": 0.5766666666666667
+  },
+  "delta": 0.0,
+  "task_bootstrap_ci95": [
+    -0.011666666666666665,
+    0.011666666666666665
+  ],
+  "split": "evaluation/tasks",
+  "manifest_sha256": "ab4e1d7cd3d086e54f8f4475976ace9da3db7c433f76cb2879f7d7cbc81d7b54"
+}
