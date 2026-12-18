@@ -35,6 +35,8 @@ def main():
     for command in (audit, compare, train):
         command.add_argument("--upstream", required=True, type=Path)
     train.add_argument("--model", type=Path, required=True)
+    train.add_argument("--adapter", type=Path, help="continue from a local SFT LoRA directory")
+    train.add_argument("--policy", choices=["free", "menu"], default="free")
     train.add_argument("--output", type=Path, required=True)
     train.add_argument("--mode", choices=MODES, default="budgetgrpo")
     train.add_argument("--env-url", default="http://127.0.0.1:5700")

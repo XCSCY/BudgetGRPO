@@ -1,0 +1,66 @@
+import importlib.util
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+TORCH = importlib.util.find_spec("torch") is not None
+if TORCH:
+    import torch
+
+    from budgetgrpo.menu import MenuPolicy, menu
+
+
+@unittest.skipUnless(TORCH, "requires torch")
+class MenuTests(unittest.TestCase):
+    def test_visible_items_only(self):
+        page = (
+            "page_type: search_results\n1|12345678|2|a|b|c|d\n2|23456789|3|x|y|z|w\n"
+            '可点击的按钮: ["12345678"]'
+        )
+        _, choices = menu("test", page, 3)
+        self.assertEqual([c.name for c in choices], ["open_product", "finish_without_purchase"])
+        self.assertEqual(choices[0].arguments, {"asin": "12345678"})
+        self.assertEqual(menu("test", page, 1)[1][0].name, "finish_without_purchase")
+
+    def test_require_visible_variant_before_buying(self):
+        page = (
+            'page_type: product_detail\navailable_options: {"size":["S","XL"]}\n'
+            'selected_options: {}\n可点击的按钮: ["S","buy now"]'
+        )
+        _, choices = menu("test", page, 3)
+        self.assertEqual([c.name for c in choices], ["select_option", "finish_without_purchase"])
+        self.assertEqual(choices[0].arguments, {"value": "S"})
+        page = page.replace("{}", '{"size":"S"}')
+        self.assertEqual(menu("test", page, 1)[1][0].name, "buy_now")
+
+    def test_replay_is_same_masked_distribution(self):
+        class Fake(torch.nn.Module):
+            device = "cpu"
+
+            def __init__(self):
+                super().__init__()
+                self.scores = torch.nn.Parameter(torch.tensor([100.0, 2.0, 0.0]))
+
+            def forward(self, input_ids, use_cache, logits_to_keep):
+                return SimpleNamespace(logits=self.scores.reshape(1, 1, 3))
+
+        model = Fake()
+        tokenizer = SimpleNamespace(
+            encode=lambda c, **kw: [1 if c == "A" else 2],
+            apply_chat_template=lambda *args, **kw: torch.tensor([[0]]),
+        )
+        policy = MenuPolicy(model, tokenizer, 32, 6, temperature=2.0, exploration=0.2)
+        policy.complete([{"role": "user", "content": "tea，green"}], [])
+        turn = policy.turns[0]
+        expected = torch.tensor([1.0, 0.0]).softmax(0) * 0.8 + 0.1
+        torch.testing.assert_close(turn.old.exp()[0], expected[turn.index])
+        torch.testing.assert_close(turn.old, turn.log_probs(model))
+        turn.log_probs(model).sum().backward()
+        self.assertEqual(model.scores.grad[0].item(), 0)
+        self.assertGreater(model.scores.grad[1].abs().item(), 0)
+        self.assertFalse(turn.old.requires_grad)
+
+        greedy = MenuPolicy(model, tokenizer, 32, 6, greedy=True)
+        with patch.object(torch, "multinomial", side_effect=AssertionError("sampled")):
+            greedy.complete([{"role": "user", "content": "tea，green"}], [])
+        self.assertEqual(greedy.turns[0].index, 0)

@@ -1,5 +1,6 @@
 """Single-device, on-policy reference loop. No dependency on private veRL internals."""
 
+import inspect
 import json
 import re
 from dataclasses import dataclass
@@ -54,8 +55,14 @@ class Turn:
 
     def log_probs(self, model):
         # Causal logits at j-1 score token j. Prompt and tool outputs have no loss.
-        logits = model(input_ids=self.ids, use_cache=False).logits[:, self.start - 1 : -1].float()
         target = self.ids[:, self.start :]
+        # Avoid materializing vocabulary logits for a long shopping history on small GPUs.
+        base = model.get_base_model() if hasattr(model, "get_base_model") else model
+        kwargs = {}
+        if "logits_to_keep" in inspect.signature(base.forward).parameters:
+            kwargs["logits_to_keep"] = target.shape[1] + 1
+        output = model(input_ids=self.ids, use_cache=False, **kwargs)
+        logits = output.logits[:, -target.shape[1] - 1 : -1].float()
         return torch.log_softmax(logits, -1).gather(-1, target.unsqueeze(-1)).squeeze(-1)
 
 
@@ -68,11 +75,8 @@ class LocalPolicy:
         self.turns = []
         self.generated_tokens = 0
 
-    @torch.no_grad()
-    def complete(self, messages, tools):
-        from transformers import GenerationConfig
-
-        ids = self.tokenizer.apply_chat_template(
+    def _encode(self, messages, tools):
+        return self.tokenizer.apply_chat_template(
             messages,
             tools=tools,
             tokenize=True,
@@ -81,12 +85,39 @@ class LocalPolicy:
             return_tensors="pt",
             return_dict=False,
         )
-        ids = ids.to(self.model.device)
+
+    def prompt_ids(self, messages, tools):
+        ids = self._encode(messages, tools)
+        budget = self.context - self.turn_limit
+        if ids.shape[-1] <= budget or budget < 1 or not messages or messages[-1]["role"] != "tool":
+            return ids
+        from shopping_grpo.environment.context import ContextBudgetError, compact_chat_messages
+
+        # Drop old call/response pairs only. Keep the original turn tensors for replay.
+        try:
+            shortened, _ = compact_chat_messages(
+                messages, tools, lambda m, t: self._encode(m, t).shape[-1], budget
+            )
+        except ContextBudgetError:
+            # The newest observation alone can exceed the reserved input budget.
+            return ids
+        return self._encode(shortened, tools)
+
+    @torch.no_grad()
+    def complete(self, messages, tools):
+        from transformers import GenerationConfig
+
+        ids = self.prompt_ids(messages, tools).to(self.model.device)
         start = ids.shape[-1]
         limit = min(self.turn_limit, self.context - start)
         if limit <= 0:
             return {"role": "assistant", "content": ""}
         eos = self.model.generation_config.eos_token_id
+        # Some Qwen checkpoints use different IDs for end-of-text and end-of-message.
+        chat_eos = getattr(self.tokenizer, "eos_token_id", None)
+        if chat_eos is not None:
+            stops = eos if isinstance(eos, list) else [eos]
+            eos = list(dict.fromkeys(i for i in [*stops, chat_eos] if i is not None))
         # No top-k or temperature distortion: sampled and replayed probabilities must agree.
         config = GenerationConfig(
             do_sample=True,
@@ -108,7 +139,7 @@ class LocalPolicy:
         return assistant(self.tokenizer.decode(emitted, skip_special_tokens=False), len(self.turns))
 
 
-def update(model, optimizer, traces, signals, epochs=2, clip=0.2):
+def update(model, optimizer, traces, signals, epochs=2, clip=0.2, grad_norms=None):
     active = [i for i, s in signals.items() if s is not None]
     if not active:
         return 0
@@ -125,7 +156,9 @@ def update(model, optimizer, traces, signals, epochs=2, clip=0.2):
                     ratio = torch.exp(turn.log_probs(model) - turn.old.detach())
                     surrogate = torch.minimum(ratio * adv, ratio.clamp(1 - clip, 1 + clip) * adv)
                     (-surrogate.sum() / denominator).backward()
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+        if grad_norms is not None:
+            grad_norms.append(norm.item())
         optimizer.step()
     return epochs
 
@@ -142,18 +175,27 @@ def run_round(scheduler, batch, make_client, base_url, max_steps, optimizer, mod
             traces[task].append(client.turns)
         stats.add(groups[task])
     signals = scheduler.record(plan, groups)
-    steps = update(model, optimizer, traces, signals)
-    return dict(stats.report(), optimizer_steps=steps, plan=plan)
+    grad_norms = []
+    steps = update(model, optimizer, traces, signals, grad_norms=grad_norms)
+    return dict(
+        stats.report(),
+        optimizer_steps=steps,
+        plan=plan,
+        grad_norms=grad_norms,
+        rewards={i: [r.reward if r.valid else None for r in g] for i, g in groups.items()},
+        advantages=signals,
+    )
 
 
 def train(args, task_ids):
     import time
     from random import Random
 
-    from peft import LoraConfig, get_peft_model
+    from peft import LoraConfig, PeftModel, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
     from .core import Scheduler
+    from .menu import MenuPolicy
 
     if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
         raise RuntimeError("The reference LoRA profile requires a BF16 CUDA device")
@@ -169,19 +211,32 @@ def train(args, task_ids):
     base = AutoModelForCausalLM.from_pretrained(
         args.model, torch_dtype=torch.bfloat16, local_files_only=True
     ).to("cuda")
-    model = get_peft_model(
-        base,
-        LoraConfig(
-            task_type="CAUSAL_LM",
-            r=8,
-            lora_alpha=16,
-            lora_dropout=0,
-            target_modules=["q_proj", "v_proj"],
-        ),
-    )
+    if args.adapter is not None:
+        if not args.adapter.is_dir():
+            raise ValueError("Expected a local adapter directory")
+        model = PeftModel.from_pretrained(
+            base, args.adapter, is_trainable=True, local_files_only=True
+        )
+    else:
+        model = get_peft_model(
+            base,
+            LoraConfig(
+                task_type="CAUSAL_LM",
+                r=8,
+                lora_alpha=16,
+                lora_dropout=0,
+                target_modules=["q_proj", "v_proj"],
+            ),
+        )
     # Disable dropout during both generation and differentiable replay.
     model.eval()
     optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=1e-6)
+
+    def make_client():
+        if args.policy == "menu":
+            return MenuPolicy(model, tokenizer, args.context, args.max_steps)
+        return LocalPolicy(model, tokenizer, args.context, args.turn_tokens)
+
     args.output.mkdir(parents=True)
     (args.output / "config.json").write_text(
         json.dumps(vars(args), default=str, indent=2), encoding="utf-8"
@@ -193,7 +248,7 @@ def train(args, task_ids):
             row = run_round(
                 scheduler,
                 args.batch,
-                lambda: LocalPolicy(model, tokenizer, args.context, args.turn_tokens),
+                make_client,
                 args.env_url,
                 args.max_steps,
                 optimizer,

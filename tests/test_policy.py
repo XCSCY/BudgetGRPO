@@ -85,17 +85,53 @@ class PolicyTests(unittest.TestCase):
     def test_skip(self):
         self.assertEqual(update(self.model, None, {}, {1: None}), 0)
 
+    def test_tail_logits_match_full_replay(self):
+        model = self.model
+        turn = Turn(torch.tensor([[0, 1, 2, 3, 1]]), 3, torch.empty(0))
+        with torch.no_grad():
+            model.table.copy_(torch.arange(16).reshape(4, 4))
+        expected = turn.log_probs(model)
+
+        class TailOnly(torch.nn.Module):
+            def forward(self, input_ids, use_cache, logits_to_keep):
+                self.keep = logits_to_keep
+                return SimpleNamespace(logits=model.table[input_ids[:, -logits_to_keep:]])
+
+        tail = TailOnly()
+        torch.testing.assert_close(turn.log_probs(tail), expected)
+        self.assertEqual(tail.keep, 3)
+
     @unittest.skipUnless(importlib.util.find_spec("transformers"), "requires transformers")
     def test_local_generation(self):
+        from unittest.mock import patch
+
         tokenizer = SimpleNamespace(
             apply_chat_template=lambda *a, **kw: torch.tensor([[0, 1]]),
             pad_token_id=0,
+            eos_token_id=2,
             decode=lambda *a, **kw: "stop",
         )
         client = LocalPolicy(self.model, tokenizer, 12, 4)
-        self.assertEqual(client.complete([], [])["content"], "stop")
+        with patch.object(self.model, "generate", wraps=self.model.generate) as generate:
+            self.assertEqual(client.complete([], [])["content"], "stop")
+            self.assertEqual(generate.call_args.kwargs["generation_config"].eos_token_id, [3, 2])
         self.assertEqual(client.generated_tokens, 1)
         self.assertFalse(client.turns[0].old.requires_grad)
+
+    @unittest.skipUnless(SHOP, "requires shopping_grpo on PYTHONPATH")
+    def test_context_keeps_prompt_and_latest_complete_tool_round(self):
+        def encode(messages, **kwargs):
+            return torch.tensor([[m["marker"] for m in messages]])
+
+        client = LocalPolicy(self.model, SimpleNamespace(apply_chat_template=encode), 6, 2)
+        messages = [dict(role="system", marker=0), dict(role="user", marker=1)]
+        for n in (2, 4):
+            messages += [
+                dict(role="assistant", marker=n, tool_calls=[{"id": str(n)}]),
+                dict(role="tool", tool_call_id=str(n), marker=n + 1),
+            ]
+        self.assertEqual(client.prompt_ids(messages, []).tolist(), [[0, 1, 4, 5]])
+        self.assertEqual(len(messages), 6)
 
     @unittest.skipUnless(SHOP, "requires shopping_grpo on PYTHONPATH")
     def test_upstream_rollout_integration(self):
