@@ -8,8 +8,8 @@ from pathlib import Path
 from random import Random
 from statistics import fmean
 
-from .core import MODES, Outcome, Scheduler
-from .experiment import comparison, save
+from .core import Outcome, Scheduler
+from .experiment import comparison, experiment_modes, save
 from .shopping import splits
 
 
@@ -39,13 +39,14 @@ def reward_changes(reference, rows):
     )
 
 
-def audit_rounds(rows, pool, rounds, batch):
+def audit_rounds(rows, pool, rounds, batch, *, track_paths=False):
     if len(rows) != rounds:
         raise ValueError("Incomplete training run")
     visits = Counter()
     sizes = Counter()
     per_round = []
     invalid_group_rollouts = 0
+    paths = Counter()
     for idx, row in enumerate(rows):
         plan = row["plan"]
         if (
@@ -57,12 +58,19 @@ def audit_rounds(rows, pool, rounds, batch):
         ):
             raise ValueError("Invalid task plan")
         counts = Counter()
+        if track_paths and set(row.get("distinct_paths", {})) != set(plan):
+            raise ValueError("Missing decision path counts")
         for task, n in plan.items():
             values = row["rewards"][task]
             if n not in (2, 4, 6, 8) or len(values) != n:
                 raise ValueError("Rollouts do not match the plan")
             if any(r is not None and not math.isfinite(r) for r in values):
                 raise ValueError("Non-finite reward")
+            if track_paths:
+                distinct = row["distinct_paths"][task]
+                if type(distinct) is not int or not 1 <= distinct <= n:
+                    raise ValueError("Invalid decision path count")
+                paths[distinct] += 1
             if any(r is None for r in values):
                 counts["invalid"] += 1
                 # One missing reward removes the entire group from the objective.
@@ -93,7 +101,7 @@ def audit_rounds(rows, pool, rounds, batch):
                 "grad_norms": row["grad_norms"],
             }
         )
-    return dict(
+    stats = dict(
         distinct_tasks=len(visits),
         invalid_group_rollouts=invalid_group_rollouts,
         sizes=dict(sorted(sizes.items())),
@@ -117,11 +125,19 @@ def audit_rounds(rows, pool, rounds, batch):
             )
         },
     )
+    if track_paths:
+        stats["single_path_groups"] = paths[1]
+        stats["distinct_paths"] = sum(n * count for n, count in paths.items())
+    return stats
 
 
 def summarize(folder, upstream):
     ids = splits(upstream)
     settings = read(folder / "settings.json")
+    modes = experiment_modes(settings)
+    study = settings.get("stratified_study", False)
+    if study and "search_adapter_sha256" not in settings:
+        raise ValueError("The sampling study requires frozen search")
     tasks = settings.pop("train_pool")
     if tasks != Random(settings["seed"]).sample(ids["grpo/train"], len(tasks)):
         raise ValueError("Training pool does not match the recorded seed")
@@ -142,7 +158,7 @@ def summarize(folder, upstream):
         validation_tasks=len(ids["grpo/validation"]),
         arms={},
     )
-    for mode in MODES:
+    for mode in modes:
         results[mode] = read(folder / mode / "validation.json")
     for mode, rows in results.items():
         if sorted(r["task"] for r in rows) != sorted(ids["grpo/validation"]):
@@ -156,7 +172,11 @@ def summarize(folder, upstream):
         }
         if mode != "sft":
             stats["training"] = audit_rounds(
-                read(folder / mode / "training.json"), pool, settings["rounds"], settings["batch"]
+                read(folder / mode / "training.json"),
+                pool,
+                settings["rounds"],
+                settings["batch"],
+                track_paths=study,
             )
             stats["delta_l2"] = logs[mode]["delta_l2"]
             if not math.isfinite(stats["delta_l2"]) or stats["delta_l2"] < 0:
@@ -170,12 +190,17 @@ def summarize(folder, upstream):
             if mode in ("fixed", "sampling") and set(stats["training"]["sizes"]) != {4}:
                 raise ValueError("Fixed-size arm changed allocation")
         report["arms"][mode] = stats
-    report["combined_vs_fixed"] = comparison(results["fixed"], results["budgetgrpo"])
+    if study:
+        report["stratified_vs_budgetgrpo"] = comparison(
+            results["budgetgrpo"], results["stratified"]
+        )
+    else:
+        report["combined_vs_fixed"] = comparison(results["fixed"], results["budgetgrpo"])
     if "search_adapter_sha256" in settings:
         # Each rollout starts with exactly one query. Count validations as well
         # as the shared warmup and the independently sampled training episodes.
         expected = report["warmup_rollouts"] + sum(len(rows) for rows in results.values())
-        expected += sum(report["arms"][mode]["training"]["rollouts"] for mode in MODES)
+        expected += sum(report["arms"][mode]["training"]["rollouts"] for mode in modes)
         search = read(folder / "search.json")
         if search != dict(queries=expected, tasks=len(pool) + report["validation_tasks"]):
             raise ValueError("Incomplete frozen search coverage")
@@ -246,20 +271,29 @@ def aggregate(folder, upstream, seeds):
             )
         elif (settings, start) != baseline:
             raise ValueError("Mismatched configuration or SFT baseline")
-        arms = {mode: arm_metrics(report["arms"][mode]) for mode in MODES}
+        modes = experiment_modes(settings)
+        arms = {mode: arm_metrics(report["arms"][mode]) for mode in modes}
+        pair = "combined_vs_fixed"
+        extra = ()
+        if settings.get("stratified_study"):
+            pair = "stratified_vs_budgetgrpo"
+            extra = ("constant", "single_path_groups", "distinct_paths")
+            for mode in modes:
+                arms[mode].update({k: report["arms"][mode]["training"][k] for k in extra})
         runs.append(
             dict(
                 seed=seed,
                 warmup_bounds=warmup_bounds(read(path / "warmup.json")),
                 arms=arms,
-                combined_vs_fixed=report["combined_vs_fixed"],
+                **{pair: report[pair]},
             )
         )
         if "frozen_search" in report:
             runs[-1]["frozen_search"] = report["frozen_search"]
 
     summary = {}
-    for mode in MODES:
+    reference = modes[0]
+    for mode in modes:
         rows = [run["arms"][mode] for run in runs]
         summary[mode] = {
             key: sum(row[key] for row in rows)
@@ -271,11 +305,12 @@ def aggregate(folder, upstream, seeds):
                 "invalid_group_rollouts",
                 "rollouts",
                 "optimizer_steps",
+                *extra,
             )
         }
         summary[mode]["mean_successes"] = fmean(row["successes"] for row in rows)
-        summary[mode]["informative_delta_vs_fixed"] = [
-            row["informative"] - run["arms"]["fixed"]["informative"]
+        summary[mode][f"informative_delta_vs_{reference}"] = [
+            row["informative"] - run["arms"][reference]["informative"]
             for row, run in zip(rows, runs, strict=True)
         ]
     return dict(**common, summary=summary, runs=runs)

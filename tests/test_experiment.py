@@ -6,7 +6,15 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from budgetgrpo.core import MODES, Outcome, Scheduler
-from budgetgrpo.experiment import check_design, comparison, evaluate, pilot_round, save, stream_seed
+from budgetgrpo.experiment import (
+    check_design,
+    comparison,
+    evaluate,
+    pilot_round,
+    save,
+    stratified_draws,
+    stream_seed,
+)
 from budgetgrpo.report import (
     aggregate,
     audit_rounds,
@@ -18,6 +26,34 @@ from budgetgrpo.report import (
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_strata_cover_each_decision_and_are_reproducible(self):
+        for n in (2, 4, 6, 8):
+            draws = stratified_draws(42, 17, 4, n, 8)
+            self.assertEqual(draws, stratified_draws(42, 17, 4, n, 8))
+            self.assertNotEqual(draws, stratified_draws(42, 17, 4 + n, n, 8))
+            self.assertNotEqual(draws, stratified_draws(42, 18, 4, n, 8))
+            for column in zip(*draws, strict=True):
+                self.assertEqual(sorted(int(n * x) for x in column), list(range(n)))
+
+    def test_stratification_uses_planned_sizes_and_counts_paths(self):
+        scheduler = Scheduler([1, 2], seed=42)
+
+        def rollout(phase, task, attempt, draws):
+            index = int(draws[0] * 4)
+            return Outcome(0.0, 1), [SimpleNamespace(index=index)]
+
+        row = pilot_round(
+            scheduler,
+            2,
+            rollout,
+            lambda *args, **kwargs: 0,
+            draw_group=lambda task, start, n: stratified_draws(42, task, start, n, 8),
+            track_paths=True,
+        )
+        self.assertEqual(row["rollouts"], 8)
+        self.assertEqual(row["distinct_paths"], {1: 4, 2: 4})
+        self.assertEqual(row["constant"], 2)
+
     def test_warmup_bounds_are_sufficient_for_uniform_allocation(self):
         group = [vars(Outcome(i % 2, 3)) for i in range(4)]
         self.assertTrue(warmup_bounds({"a": group, "b": group})["uniform_guaranteed"])
@@ -30,17 +66,20 @@ class ExperimentTests(unittest.TestCase):
             scheduler.tasks[task].observe(Outcome(**row) for row in rows)
         self.assertEqual(scheduler.plan(2), {"a": 2, "b": 6})
 
-    def make_run(self, root, seed, success=True, lr=1e-6):
+    def make_run(self, root, seed, success=True, lr=1e-6, study=False):
         path = root / f"seed-{seed}"
         path.mkdir()
         pool = Random(seed).sample([1, 2, 3], 2)
         config = dict(seed=seed, train_pool=pool, rounds=1, batch=2, warmup_per_task=1, lr=lr)
+        if study:
+            config.update(stratified_study=True, search_adapter_sha256="a" * 64)
+            save(path / "search.json", dict(queries=21, tasks=3))
         save(path / "settings.json", config)
         save(path / "warmup.json", {i: [vars(Outcome(1, 2))] for i in pool})
         baseline = evaluate([4], lambda *args: Outcome(float(success), 1, success))
         save(path / "sft.json", baseline)
         summary = {"sft": comparison(baseline, baseline)}
-        for mode in MODES:
+        for mode in ("budgetgrpo", "stratified") if study else MODES:
             folder = path / mode
             folder.mkdir()
             save(folder / "validation.json", baseline)
@@ -61,9 +100,35 @@ class ExperimentTests(unittest.TestCase):
                 tokens=10,
                 seconds=2,
             )
+            if study:
+                row["distinct_paths"] = {i: n for i, n in plan.items()}
             save(folder / "training.json", [row])
             summary[mode] = dict(summary["sft"], delta_l2=0.01, rollouts=8)
         save(path / "summary.json", summary)
+
+    @patch(
+        "budgetgrpo.report.splits", return_value={"grpo/train": [1, 2, 3], "grpo/validation": [4]}
+    )
+    def test_paired_sampling_report_and_path_audit(self, _):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            for seed in (1, 2):
+                self.make_run(root, seed, study=True)
+            result = aggregate(root, root, [1, 2])
+            self.assertEqual(set(result["summary"]), {"budgetgrpo", "stratified"})
+            self.assertEqual(result["summary"]["stratified"]["distinct_paths"], 16)
+            self.assertEqual(
+                result["summary"]["stratified"]["informative_delta_vs_budgetgrpo"], [0, 0]
+            )
+            self.assertIn("stratified_vs_budgetgrpo", result["runs"][0])
+            path = root / "seed-1" / "stratified" / "training.json"
+            rows = read(path)
+            for bad in (0, 5, 1.5):
+                counts = rows[0]["distinct_paths"]
+                counts[next(iter(counts))] = bad
+                save(path, rows)
+                with self.assertRaises(ValueError):
+                    summarize(root / "seed-1", root)
 
     @patch(
         "budgetgrpo.report.splits", return_value={"grpo/train": [1, 2, 3], "grpo/validation": [4]}
@@ -103,7 +168,15 @@ class ExperimentTests(unittest.TestCase):
             self.assertEqual(summarize(path, root)["frozen_search"]["queries"], 39)
 
     def test_design_limits_and_distinct_seeds(self):
-        config = dict(batch=6, pool_size=12, rounds=4, seeds=[42, 43, 44], lr=1e-4)
+        config = dict(
+            batch=6,
+            pool_size=12,
+            rounds=4,
+            seeds=[42, 43, 44],
+            lr=1e-4,
+            stratified_study=False,
+            search_adapter=None,
+        )
         check_design(SimpleNamespace(**config), 12)
         for change in (
             {"seeds": [42, 42]},
@@ -113,6 +186,7 @@ class ExperimentTests(unittest.TestCase):
             {"lr": 0},
             {"lr": float("nan")},
             {"lr": float("inf")},
+            {"stratified_study": True},
         ):
             with self.assertRaises(ValueError):
                 check_design(SimpleNamespace(**{**config, **change}), 12)

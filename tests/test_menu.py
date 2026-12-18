@@ -7,11 +7,21 @@ TORCH = importlib.util.find_spec("torch") is not None
 if TORCH:
     import torch
 
-    from budgetgrpo.menu import MenuPolicy, menu
+    from budgetgrpo.menu import MenuPolicy, inverse_cdf, menu
 
 
 @unittest.skipUnless(TORCH, "requires torch")
 class MenuTests(unittest.TestCase):
+    def test_cdf_boundaries_and_zero_mass(self):
+        probs = torch.tensor([0.0, 0.25, 0.0, 0.75])
+        for draw, expected in ((0.0, 1), (0.249, 1), (0.25, 3), (0.99999, 3)):
+            self.assertEqual(inverse_cdf(probs, draw), expected)
+        for draw in (-1.0, 1.0, float("nan")):
+            with self.assertRaises(ValueError):
+                inverse_cdf(probs, draw)
+        with self.assertRaises(ValueError):
+            inverse_cdf(torch.zeros(2), 0.5)
+
     def test_visible_items_only(self):
         page = (
             "page_type: search_results\n1|12345678|2|a|b|c|d\n2|23456789|3|x|y|z|w\n"
@@ -59,6 +69,12 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(model.scores.grad[0].item(), 0)
         self.assertGreater(model.scores.grad[1].abs().item(), 0)
         self.assertFalse(turn.old.requires_grad)
+
+        sampled = MenuPolicy(model, tokenizer, 32, 6, draws=[0.99])
+        with patch.object(torch, "multinomial", side_effect=AssertionError("sampled")):
+            sampled.complete([{"role": "user", "content": "tea，green"}], [])
+        self.assertEqual(sampled.turns[0].index, 1)
+        torch.testing.assert_close(sampled.turns[0].old, sampled.turns[0].log_probs(model))
 
         greedy = MenuPolicy(model, tokenizer, 32, 6, greedy=True)
         with patch.object(torch, "multinomial", side_effect=AssertionError("sampled")):

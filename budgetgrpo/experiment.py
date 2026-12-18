@@ -21,6 +21,26 @@ def stream_seed(seed, phase, task, attempt):
     return int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], "big")
 
 
+def experiment_modes(settings):
+    if settings.get("stratified_study"):
+        return ("budgetgrpo", "stratified")
+    return MODES
+
+
+def stratified_draws(seed, task, start, size, depth):
+    """Randomize strata independently at each decision, before any rollout ends."""
+    if min(size, depth) < 1:
+        raise ValueError("Expected positive group size and depth")
+    rows = [[] for _ in range(size)]
+    for step in range(depth):
+        rng = Random(stream_seed(seed, f"stratum-{step}", task, start))
+        values = [(i + rng.random()) / size for i in range(size)]
+        rng.shuffle(values)
+        for row, value in zip(rows, values, strict=True):
+            row.append(min(value, 1.0 - 2**-53))
+    return rows
+
+
 def save(path, data):
     temp = path.with_suffix(".tmp")
     temp.write_text(
@@ -53,24 +73,36 @@ def comparison(reference, rows):
     )
 
 
-def pilot_round(scheduler, batch, rollout, update_fn):
+def pilot_round(scheduler, batch, rollout, update_fn, *, draw_group=None, track_paths=False):
     plan = scheduler.plan(batch)
     groups, traces = {}, {}
     metrics = Metrics()
     for task, n in plan.items():
-        pairs = [rollout("train", task, scheduler.tasks[task].count + j) for j in range(n)]
+        start = scheduler.tasks[task].count
+        if draw_group is None:
+            pairs = [rollout("train", task, start + j) for j in range(n)]
+        else:
+            draws = draw_group(task, start, n)
+            pairs = [rollout("train", task, start + j, draws[j]) for j in range(n)]
         groups[task], traces[task] = zip(*pairs, strict=True)
         metrics.add(groups[task])
     signals = scheduler.record(plan, groups)
     norms = []
     steps = update_fn(traces, signals, grad_norms=norms)
-    return dict(
+    row = dict(
         metrics.report(),
         plan=plan,
         optimizer_steps=steps,
         grad_norms=norms,
         rewards={i: [r.reward if r.valid else None for r in g] for i, g in groups.items()},
     )
+    if track_paths:
+        # Under frozen search, the same task and menu choices determine the same path.
+        row["distinct_paths"] = {
+            task: len({tuple(turn.index for turn in path) for path in paths})
+            for task, paths in traces.items()
+        }
+    return row
 
 
 def check_design(args, available):
@@ -80,6 +112,8 @@ def check_design(args, available):
         raise ValueError("Expected distinct seeds")
     if not 0 < args.lr < float("inf"):
         raise ValueError("Learning rate must be positive and finite")
+    if args.stratified_study and args.search_adapter is None:
+        raise ValueError("The paired sampling study requires a frozen search adapter")
 
 
 def run(args):
@@ -114,6 +148,8 @@ def run(args):
             (args.adapter / "adapter_model.safetensors").read_bytes()
         ).hexdigest(),
     )
+    if args.stratified_study:
+        settings["stratified_study"] = True
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
     search_model = None
     if args.search_adapter is not None:
@@ -199,7 +235,7 @@ def run_seed(
     queries = {}
     search_count = 0
 
-    def rollout(phase, task, attempt):
+    def rollout(phase, task, attempt, draws=None):
         nonlocal search_count
         generator = torch.Generator(device=model.device).manual_seed(
             stream_seed(settings["seed"], phase, task, attempt)
@@ -212,6 +248,7 @@ def run_seed(
             greedy=phase == "validation",
             generator=generator,
             search_model=search_model,
+            draws=draws,
         )
         result = collect(task, policy, env_url, settings["max_steps"])
         if search_model is not None:
@@ -231,10 +268,12 @@ def run_seed(
     summary["sft"] = comparison(reference, reference)
     print("sft", summary["sft"], flush=True)
 
-    for mode in MODES:
+    for mode in experiment_modes(settings):
         restore()
         optimizer = torch.optim.AdamW(params, lr=settings["lr"])
-        scheduler = Scheduler(pool, mode, settings["seed"])
+        stratified = mode == "stratified"
+        scheduler = Scheduler(pool, "budgetgrpo" if stratified else mode, settings["seed"])
+        draw_group = partial(stratified_draws, settings["seed"], depth=settings["max_steps"])
         for task in pool:
             scheduler.tasks[task].observe(warm[task])
         directory = out / mode
@@ -250,6 +289,8 @@ def run_seed(
                 settings["batch"],
                 rollout,
                 partial(update, model, optimizer),
+                draw_group=draw_group if stratified else None,
+                track_paths=settings.get("stratified_study", False),
             )
             if cuda:
                 torch.cuda.synchronize()
@@ -309,6 +350,11 @@ def main():
     parser.add_argument("--env-url", default="http://127.0.0.1:5700")
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     parser.add_argument("--lr", type=float, default=1e-6)
+    parser.add_argument(
+        "--stratified-study",
+        action="store_true",
+        help="Compare independent and stratified BudgetGRPO rollouts",
+    )
     parser.add_argument("--search-adapter", type=Path, help="Freeze greedy Qwen3.5 search on CPU")
     seeds = parser.add_mutually_exclusive_group()
     seeds.add_argument("--seed", type=int, default=42)

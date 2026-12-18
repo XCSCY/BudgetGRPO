@@ -127,6 +127,16 @@ class Decision:
         return self.distribution(model)[self.index].log().reshape(1)
 
 
+def inverse_cdf(probs, draw):
+    if not 0 <= draw < 1:
+        raise ValueError("Expected a draw in [0, 1)")
+    cumulative = probs.double().cumsum(0)
+    if not torch.isfinite(cumulative[-1]) or cumulative[-1] <= 0 or (probs < 0).any():
+        raise ValueError("Invalid action probabilities")
+    # Excluding the final boundary keeps the index in range despite rounding.
+    return int(torch.searchsorted(cumulative[:-1], draw * cumulative[-1], right=True).item())
+
+
 class MenuPolicy:
     """One-token decisions over search, product, variant and terminal choices."""
 
@@ -142,10 +152,12 @@ class MenuPolicy:
         greedy=False,
         generator=None,
         search_model=None,
+        draws=None,
     ):
         if not 0 <= exploration < 1 or not 0 < temperature < float("inf") or max_steps < 2:
             raise ValueError("Invalid sampling settings")
         self.search_model = search_model
+        self.draws = draws
         self.query = None
         self.model, self.tokenizer = model, tokenizer
         self.max_steps, self.context = max_steps, context
@@ -182,6 +194,8 @@ class MenuPolicy:
             probs = turn.distribution(model)
             if fixed_search or self.greedy:
                 index = int(probs.argmax().item())
+            elif self.draws is not None:
+                index = inverse_cdf(probs, self.draws[len(self.turns)])
             else:
                 index = int(torch.multinomial(probs, 1, generator=self.generator).item())
             # Count the search decision as inference work, but never replay it

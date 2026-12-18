@@ -4,6 +4,17 @@
 
 How many attempts should a shopping agent spend on each task? BudgetGRPO selects tasks from prior feedback and distributes a fixed number of rollout slots across them. It includes a standard-library simulator, a single-device PyTorch reference trainer and a separate ShopSimulator adapter.
 
+## Stratified sampling within a task
+
+For each decision, we split the unit interval into equal strata and randomly assign one draw from each stratum to a rollout. Task selection and budget rules stay the same. Each arm used 288 training rollouts over three seeds.
+
+| Sampling | Groups with one unique path | Informative groups | Successes by seed | Mean success rate |
+|---|---:|---:|---|---:|
+| Independent | 10/72 | 55/72 | 26, 26, 27 | 52.67% |
+| Stratified | 5/72 | 58/72 | 26, 28, 28 | 54.67% |
+
+The stratified arm solved one additional task per run on average. All runs used the same 50 validation tasks. Each seed's paired 95% interval for the success rate difference includes zero. Stratification remains optional. See the [experiment](docs/stratified.md) and [paired results](docs/stratified-results.json).
+
 ## GRPO with frozen search
 
 The original model selects a search query greedily. A tuned adapter handles subsequent actions and receives all GRPO gradients. Three seeds and four arms used 1,152 training rollouts plus 144 shared warmup rollouts. Each run used the same 50 validation tasks.
