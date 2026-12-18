@@ -1,0 +1,50 @@
+{
+  "vs_before": {
+    "tasks": 50,
+    "wins": 7,
+    "losses": 3,
+    "delta": 0.08,
+    "delta_ci95": [
+      -0.04,
+      0.2
+    ],
+    "mcnemar_p": 0.34375,
+    "successes": 26,
+    "valid": 50,
+    "mean_valid_reward": 0.41666682692307694,
+    "reward_changes": {
+      "paired_valid": 50,
+      "improved": 10,
+      "declined": 6,
+      "mean_delta": 0.09161057692307693
+    }
+  },
+  "vs_after": {
+    "tasks": 50,
+    "wins": 5,
+    "losses": 0,
+    "delta": 0.1,
+    "delta_ci95": [
+      0.02,
+      0.18
+    ],
+    "mcnemar_p": 0.0625,
+    "successes": 26,
+    "valid": 50,
+    "mean_valid_reward": 0.41666682692307694,
+    "reward_changes": {
+      "paired_valid": 50,
+      "improved": 7,
+      "declined": 2,
+      "mean_delta": 0.1323735119047619
+    }
+  },
+  "actions": {
+    "search_products": 50,
+    "open_product": 49,
+    "select_option": 65,
+    "buy_now": 47,
+    "finish_without_purchase": 3
+  },
+  "exploratory": true
+}

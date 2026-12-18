@@ -77,6 +77,33 @@ def menu(request, page, remaining):
     return context, [*choices, stop]
 
 
+def encode_menu(tokenizer, request, context, choices, limit):
+    letters = ascii_uppercase[: len(choices)]
+    codes = [tokenizer.encode(c, add_special_tokens=False) for c in letters]
+    if any(len(c) != 1 for c in codes) or len(set(c[0] for c in codes)) != len(choices):
+        raise ValueError("Menu labels must be distinct single tokens")
+    lines = [f"{c}. {choice.label}" for c, choice in zip(letters, choices, strict=True)]
+    text = "\n".join(
+        [
+            "根据购物需求选择最合适的下一步，核对规格与预算。只回答一个选项字母。",
+            request,
+            context,
+            *lines,
+        ]
+    )
+    ids = tokenizer.apply_chat_template(
+        [{"role": "user", "content": text}],
+        tokenize=True,
+        add_generation_prompt=True,
+        enable_thinking=False,
+        return_tensors="pt",
+        return_dict=False,
+    )
+    if ids.shape[-1] + 1 > limit:
+        raise ValueError("Menu exceeds context limit")
+    return ids, [c[0] for c in codes]
+
+
 @dataclass
 class Decision:
     prompt: torch.Tensor
@@ -114,9 +141,13 @@ class MenuPolicy:
         *,
         greedy=False,
         generator=None,
+        search_model=None,
     ):
         if not 0 <= exploration < 1 or not 0 < temperature < float("inf") or max_steps < 2:
             raise ValueError("Invalid sampling settings")
+        if search_model is not None and not greedy:
+            raise ValueError("Search control is evaluation-only")
+        self.search_model = search_model
         self.model, self.tokenizer = model, tokenizer
         self.max_steps, self.context = max_steps, context
         self.temperature, self.exploration = temperature, exploration
@@ -137,39 +168,21 @@ class MenuPolicy:
             raise ValueError("Empty shopping menu")
         index = 0
         if len(choices) > 1:
-            letters = ascii_uppercase[: len(choices)]
-            codes = [self.tokenizer.encode(c, add_special_tokens=False) for c in letters]
-            if any(len(c) != 1 for c in codes) or len(set(c[0] for c in codes)) != len(choices):
-                raise ValueError("Menu labels must be distinct single tokens")
-            lines = [f"{c}. {choice.label}" for c, choice in zip(letters, choices, strict=True)]
-            text = "\n".join(
-                [
-                    "根据购物需求选择最合适的下一步，核对规格与预算。只回答一个选项字母。",
-                    request,
-                    context,
-                    *lines,
-                ]
+            ids, codes = encode_menu(self.tokenizer, request, context, choices, self.context)
+            # Keep the initial query on the reference policy in the search ablation.
+            model = (
+                self.search_model if page is None and self.search_model is not None else self.model
             )
-            ids = self.tokenizer.apply_chat_template(
-                [{"role": "user", "content": text}],
-                tokenize=True,
-                add_generation_prompt=True,
-                enable_thinking=False,
-                return_tensors="pt",
-                return_dict=False,
-            )
-            if ids.shape[-1] + 1 > self.context:
-                raise ValueError("Menu exceeds context limit")
-            device = self.model.device
+            device = model.device
             turn = Decision(
                 ids.to(device),
-                torch.tensor([c[0] for c in codes], device=device),
+                torch.tensor(codes, device=device),
                 0,
                 torch.empty(0),
                 self.temperature,
                 self.exploration,
             )
-            probs = turn.distribution(self.model)
+            probs = turn.distribution(model)
             if self.greedy:
                 index = int(probs.argmax().item())
             else:

@@ -7,21 +7,29 @@ import time
 from pathlib import Path
 
 
+def read_sft(upstream, split="train"):
+    from budgetgrpo.shopping import splits
+
+    digests = {
+        "train": "8c3a6ff0033f6ea672af609891e747d60652ddc17e8d3c8eacb19e9d96dd9477",
+        "validation": "9525cc2fb04a1d8d38ae2db959397da908dde3fea766f580fdcf77d1239533cc",
+    }
+    forbidden = set().union(*splits(upstream).values())
+    expected = digests[split]
+    data = (upstream / f"data/sft/{split}.jsonl").read_bytes().replace(b"\r\n", b"\n")
+    if hashlib.sha256(data).hexdigest() != expected:
+        raise ValueError("Unexpected SFT file")
+    rows = [json.loads(line) for line in data.splitlines()]
+    ids = {r["task_id"] for r in rows}
+    if len(ids) != len(rows) or ids & forbidden:
+        raise ValueError("SFT split overlaps GRPO or evaluation IDs")
+    return rows
+
+
 def examples(tokenizer, upstream):
     from shopping_grpo.training.sft.dataset import build_supervised_example
 
-    from budgetgrpo.shopping import splits
-
-    forbidden = set().union(*splits(upstream).values())
-    data = (upstream / "data/sft/train.jsonl").read_bytes().replace(b"\r\n", b"\n")
-    if (
-        hashlib.sha256(data).hexdigest()
-        != "8c3a6ff0033f6ea672af609891e747d60652ddc17e8d3c8eacb19e9d96dd9477"
-    ):
-        raise ValueError("Unexpected SFT train file")
-    rows = [json.loads(line) for line in data.splitlines()]
-    if any(r["task_id"] in forbidden for r in rows):
-        raise ValueError("SFT split overlaps GRPO or evaluation IDs")
+    rows = read_sft(upstream)
     # Short intact demonstrations bound laptop cost without cutting off the final action.
     selected = []
     for row in sorted(rows, key=lambda x: len(str(x["messages"]))):

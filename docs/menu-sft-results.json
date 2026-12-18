@@ -1,0 +1,127 @@
+{
+  "settings": {
+    "seed": 42,
+    "epochs": 2,
+    "batch": 4,
+    "lr": 0.0005,
+    "threads": 6,
+    "adapter_sha256": "a4ef0f60922480835f98814584573fbb91047618450bbe38de83d5e13893f9a9",
+    "replay_check": {
+      "gradient_tensors": 4,
+      "max_grad_diff": 0.0,
+      "max_logit_diff": 0.0,
+      "candidate_diff": 0.0
+    },
+    "trainable": 69632
+  },
+  "train": {
+    "sampled_tasks": 64,
+    "covered_tasks": 64,
+    "decisions": 130,
+    "counts": {
+      "open_product": 59,
+      "select_option": 71
+    }
+  },
+  "dev": {
+    "sampled_tasks": 32,
+    "covered_tasks": 32,
+    "decisions": 68,
+    "counts": {
+      "open_product": 29,
+      "select_option": 39
+    }
+  },
+  "initial_dev": {
+    "mean_loss": 0.6785003103980083,
+    "correct": 52,
+    "correct_by_action": {
+      "open_product": 25,
+      "select_option": 27
+    },
+    "first_choice_correct": 36
+  },
+  "epochs": [
+    {
+      "epoch": 1,
+      "train": {
+        "steps": 33,
+        "mean_loss": 0.4797912249708706
+      },
+      "dev": {
+        "mean_loss": 0.4019131762353551,
+        "correct": 59,
+        "correct_by_action": {
+          "open_product": 28,
+          "select_option": 31
+        },
+        "first_choice_correct": 36
+      }
+    },
+    {
+      "epoch": 2,
+      "train": {
+        "steps": 33,
+        "mean_loss": 0.2948204450686517
+      },
+      "dev": {
+        "mean_loss": 0.41856299661783347,
+        "correct": 61,
+        "correct_by_action": {
+          "open_product": 28,
+          "select_option": 33
+        },
+        "first_choice_correct": 36
+      }
+    }
+  ],
+  "selected_epoch": 1,
+  "before": {
+    "tasks": 50,
+    "wins": 0,
+    "losses": 0,
+    "delta": 0.0,
+    "delta_ci95": [
+      0.0,
+      0.0
+    ],
+    "mcnemar_p": 1.0,
+    "successes": 22,
+    "valid": 50,
+    "mean_valid_reward": 0.32505625000000005,
+    "actions": {
+      "search_products": 50,
+      "open_product": 49,
+      "select_option": 60,
+      "buy_now": 44,
+      "finish_without_purchase": 6
+    }
+  },
+  "after": {
+    "tasks": 50,
+    "wins": 5,
+    "losses": 6,
+    "delta": -0.02,
+    "delta_ci95": [
+      -0.16,
+      0.12
+    ],
+    "mcnemar_p": 1.0,
+    "successes": 21,
+    "valid": 50,
+    "mean_valid_reward": 0.284293315018315,
+    "actions": {
+      "search_products": 50,
+      "open_product": 49,
+      "select_option": 64,
+      "buy_now": 47,
+      "finish_without_purchase": 3
+    }
+  },
+  "reward_changes": {
+    "paired_valid": 50,
+    "improved": 10,
+    "declined": 11,
+    "mean_delta": -0.040762934981684984
+  }
+}

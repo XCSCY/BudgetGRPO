@@ -4,6 +4,18 @@
 
 How many attempts should a shopping agent spend on each task? BudgetGRPO selects tasks from prior feedback and distributes a fixed number of rollout slots across them. It includes a standard-library simulator, a single-device PyTorch reference trainer and a separate ShopSimulator adapter.
 
+## Menu supervision and search control
+
+After training on 64 additional demonstrations, the selected adapter matched 59/68 held-out menu actions, up from 52/68. Full-task success fell by one task. We observed different search queries on 22 tasks and added an exploratory run that used the original adapter for search only.
+
+| Policy | Strict successes | Rate | Mean reward |
+|---|---:|---:|---:|
+| Original SFT | 22/50 | 44% | 0.3251 |
+| Tuned throughout | 21/50 | 42% | 0.2843 |
+| Original search, tuned downstream actions | 26/50 | 52% | 0.4167 |
+
+**The 52% result is exploratory.** Against the original SFT policy, seven tasks improved and three regressed. The paired 95% bootstrap interval spans −4 to +20 percentage points. This follow-up reused the same validation tasks. See the [training results](docs/menu-sft-results.json) and [search comparison](docs/search-control-results.json).
+
 ## Qwen3.5-2B on ShopSimulator
 
 **BudgetGRPO produced two more informative groups than fixed sampling. Strict purchase success stayed at 44%.** Across three seeds, the four arms used 1,152 training rollouts on CPU and 144 shared warmup rollouts. Each run updated last-block LoRA weights from the same two-example SFT adapter. The policy selected from visible menu actions and used greedy decoding for validation.
