@@ -4,7 +4,21 @@
 
 How many attempts should a shopping agent spend on each task? BudgetGRPO selects tasks from prior feedback and distributes a fixed number of rollout slots across them. It includes a standard-library simulator, a single-device PyTorch reference trainer and a separate ShopSimulator adapter.
 
-## Fewer duplicate training groups, unchanged held-out success
+## Scaling to six LoRA blocks on an RTX 4090
+
+Each sampling method used 1,728 training rollouts across three seeds with Qwen3.5-2B. On the same 50 validation tasks, stratification gained **4.67 percentage points** over independent sampling and **1.33 points** over the starting policy. Both paired 95% intervals include zero.
+
+| Validation | Seed 42 | Seed 43 | Seed 44 | Mean success |
+|---|---:|---:|---:|---:|
+| SFT | 27/50 | 27/50 | 27/50 | 54.00% |
+| Independent | 29/50 | 18/50 | 29/50 | 50.67% |
+| Stratified | 29/50 | 27/50 | 27/50 | 55.33% |
+
+Most of the gap came from the independent policy regressing on seed 43. Stratification produced more informative groups on every seed and took 9.8% longer, leaving informative groups per hour nearly unchanged. These six adapters were evaluated on reused validation tasks only. The earlier held-out study below used different models.
+
+[Run details in Chinese](docs/cloud-scale.md) · [Per-seed results](docs/cloud-scale.json) · [Paired estimates and timing](docs/cloud-scale-audit.json)
+
+## Earlier last-block study with 200 held-out tasks
 
 **Both arms averaged 57.67% strict success on 200 held-out tasks.** Stratifying the random draws for each training decision reduced groups with one unique path from 10/72 to 5/72. Informative groups rose from 55/72 to 58/72. Each arm used 288 training rollouts over three seeds, with the same scheduler and frozen search policy.
 
