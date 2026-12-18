@@ -12,6 +12,16 @@ if TORCH:
 
 @unittest.skipUnless(TORCH, "requires torch")
 class MenuTests(unittest.TestCase):
+    def test_multiline_search_keeps_labels_but_sends_one_line(self):
+        request = "Instruction: cake mould，blue\r\nsilicone\nsmall"
+        _, choices = menu(request, None, 8)
+        self.assertEqual(
+            [c.arguments["query"] for c in choices],
+            ["cake mould", "cake mould，blue silicone small"],
+        )
+        self.assertEqual(choices[1].label, "搜索 cake mould，blue\r\nsilicone\nsmall")
+        self.assertEqual(menu("plain  query", None, 8)[1][0].arguments["query"], "plain  query")
+
     def test_cdf_boundaries_and_zero_mass(self):
         probs = torch.tensor([0.0, 0.25, 0.0, 0.75])
         for draw, expected in ((0.0, 1), (0.249, 1), (0.25, 3), (0.99999, 3)):

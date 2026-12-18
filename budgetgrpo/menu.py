@@ -37,7 +37,13 @@ def menu(request, page, remaining):
         query = request.removeprefix("Instruction:").strip()
         short = re.split("[，。！？,;；]", query, maxsplit=1)[0].strip()
         queries = dict.fromkeys([short, query])
-        return "", [Choice(f"搜索 {q}", "search_products", {"query": q}) for q in queries if q]
+        # The simulator parses one action per line. Keep labels and choice order
+        # unchanged for the frozen search model, flatten only the wire argument.
+        return "", [
+            Choice(f"搜索 {q}", "search_products", {"query": " ".join(q.splitlines())})
+            for q in queries
+            if q
+        ]
 
     fields = dict(line.split(": ", 1) for line in page.splitlines() if ": " in line)
     buttons = set(json.loads(fields["可点击的按钮"]))
