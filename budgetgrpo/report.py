@@ -171,6 +171,15 @@ def summarize(folder, upstream):
                 raise ValueError("Fixed-size arm changed allocation")
         report["arms"][mode] = stats
     report["combined_vs_fixed"] = comparison(results["fixed"], results["budgetgrpo"])
+    if "search_adapter_sha256" in settings:
+        # Each rollout starts with exactly one query. Count validations as well
+        # as the shared warmup and the independently sampled training episodes.
+        expected = report["warmup_rollouts"] + sum(len(rows) for rows in results.values())
+        expected += sum(report["arms"][mode]["training"]["rollouts"] for mode in MODES)
+        search = read(folder / "search.json")
+        if search != dict(queries=expected, tasks=len(pool) + report["validation_tasks"]):
+            raise ValueError("Incomplete frozen search coverage")
+        report["frozen_search"] = search
     return report
 
 
@@ -246,6 +255,8 @@ def aggregate(folder, upstream, seeds):
                 combined_vs_fixed=report["combined_vs_fixed"],
             )
         )
+        if "frozen_search" in report:
+            runs[-1]["frozen_search"] = report["frozen_search"]
 
     summary = {}
     for mode in MODES:

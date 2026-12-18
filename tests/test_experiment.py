@@ -7,7 +7,14 @@ from unittest.mock import patch
 
 from budgetgrpo.core import MODES, Outcome, Scheduler
 from budgetgrpo.experiment import check_design, comparison, evaluate, pilot_round, save, stream_seed
-from budgetgrpo.report import aggregate, audit_rounds, reward_changes, warmup_bounds
+from budgetgrpo.report import (
+    aggregate,
+    audit_rounds,
+    read,
+    reward_changes,
+    summarize,
+    warmup_bounds,
+)
 
 
 class ExperimentTests(unittest.TestCase):
@@ -77,10 +84,36 @@ class ExperimentTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     aggregate(root, root, seeds)
 
+    @patch(
+        "budgetgrpo.report.splits", return_value={"grpo/train": [1, 2, 3], "grpo/validation": [4]}
+    )
+    def test_frozen_search_requires_all_phases(self, _):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.make_run(root, 1)
+            path = root / "seed-1"
+            config = path / "settings.json"
+            save(config, dict(read(config), search_adapter_sha256="a" * 64))
+            # 2 warmup, 4 * 8 training and 5 * 1 validation queries.
+            for queries, tasks in ((38, 3), (39, 2), (40, 3)):
+                save(path / "search.json", dict(queries=queries, tasks=tasks))
+                with self.assertRaises(ValueError):
+                    summarize(path, root)
+            save(path / "search.json", dict(queries=39, tasks=3))
+            self.assertEqual(summarize(path, root)["frozen_search"]["queries"], 39)
+
     def test_design_limits_and_distinct_seeds(self):
-        config = dict(batch=6, pool_size=12, rounds=4, seeds=[42, 43, 44])
+        config = dict(batch=6, pool_size=12, rounds=4, seeds=[42, 43, 44], lr=1e-4)
         check_design(SimpleNamespace(**config), 12)
-        for change in ({"seeds": [42, 42]}, {"batch": 13}, {"pool_size": 13}, {"rounds": 0}):
+        for change in (
+            {"seeds": [42, 42]},
+            {"batch": 13},
+            {"pool_size": 13},
+            {"rounds": 0},
+            {"lr": 0},
+            {"lr": float("nan")},
+            {"lr": float("inf")},
+        ):
             with self.assertRaises(ValueError):
                 check_design(SimpleNamespace(**{**config, **change}), 12)
 

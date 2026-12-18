@@ -145,9 +145,8 @@ class MenuPolicy:
     ):
         if not 0 <= exploration < 1 or not 0 < temperature < float("inf") or max_steps < 2:
             raise ValueError("Invalid sampling settings")
-        if search_model is not None and not greedy:
-            raise ValueError("Search control is evaluation-only")
         self.search_model = search_model
+        self.query = None
         self.model, self.tokenizer = model, tokenizer
         self.max_steps, self.context = max_steps, context
         self.temperature, self.exploration = temperature, exploration
@@ -169,10 +168,8 @@ class MenuPolicy:
         index = 0
         if len(choices) > 1:
             ids, codes = encode_menu(self.tokenizer, request, context, choices, self.context)
-            # Keep the initial query on the reference policy in the search ablation.
-            model = (
-                self.search_model if page is None and self.search_model is not None else self.model
-            )
+            fixed_search = page is None and self.search_model is not None
+            model = self.search_model if fixed_search else self.model
             device = model.device
             turn = Decision(
                 ids.to(device),
@@ -183,14 +180,19 @@ class MenuPolicy:
                 self.exploration,
             )
             probs = turn.distribution(model)
-            if self.greedy:
+            if fixed_search or self.greedy:
                 index = int(probs.argmax().item())
             else:
                 index = int(torch.multinomial(probs, 1, generator=self.generator).item())
-            turn.index = index
-            turn.old = probs[index].log().reshape(1)
-            self.turns.append(turn)
+            # Count the search decision as inference work, but never replay it
+            # against the downstream model, which did not choose that action.
+            if not fixed_search:
+                turn.index = index
+                turn.old = probs[index].log().reshape(1)
+                self.turns.append(turn)
             self.generated_tokens += 1
+        if page is None:
+            self.query = choices[index].arguments["query"]
         # Forced actions have probability one and carry no policy gradient.
         self.actions.append(choices[index].name)
         return choices[index].message(len(self.actions))

@@ -78,6 +78,8 @@ def check_design(args, available):
         raise ValueError("Require 2 <= batch <= pool size <= training split and positive rounds")
     if args.seeds is not None and len(set(args.seeds)) != len(args.seeds):
         raise ValueError("Expected distinct seeds")
+    if not 0 < args.lr < float("inf"):
+        raise ValueError("Learning rate must be positive and finite")
 
 
 def run(args):
@@ -105,7 +107,7 @@ def run(args):
         warmup_per_task=4,
         context=2048,
         max_steps=8,
-        lr=1e-6,
+        lr=args.lr,
         torch=torch.__version__,
         device=torch.cuda.get_device_name() if args.device == "cuda" else "cpu",
         adapter_sha256=hashlib.sha256(
@@ -113,6 +115,15 @@ def run(args):
         ).hexdigest(),
     )
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
+    search_model = None
+    if args.search_adapter is not None:
+        from .menu_sft import load_policy
+
+        # Keep search on CPU and outside both the optimizer and the replay graph.
+        search_model = load_policy(args.model, args.search_adapter).requires_grad_(False)
+        settings["search_adapter_sha256"] = hashlib.sha256(
+            (args.search_adapter / "adapter_model.safetensors").read_bytes()
+        ).hexdigest()
     base = AutoModelForCausalLM.from_pretrained(
         args.model, dtype=torch.bfloat16, local_files_only=True, attn_implementation="sdpa"
     ).to(args.device)
@@ -161,11 +172,22 @@ def run(args):
             params,
             original,
             restore,
+            search_model,
         )
 
 
 def run_seed(
-    out, settings, validation, env_url, model, adapter, tokenizer, params, original, restore
+    out,
+    settings,
+    validation,
+    env_url,
+    model,
+    adapter,
+    tokenizer,
+    params,
+    original,
+    restore,
+    search_model=None,
 ):
     import torch
 
@@ -174,8 +196,11 @@ def run_seed(
 
     save(out / "settings.json", settings)
     pool = settings["train_pool"]
+    queries = {}
+    search_count = 0
 
     def rollout(phase, task, attempt):
+        nonlocal search_count
         generator = torch.Generator(device=model.device).manual_seed(
             stream_seed(settings["seed"], phase, task, attempt)
         )
@@ -186,8 +211,13 @@ def run_seed(
             settings["max_steps"],
             greedy=phase == "validation",
             generator=generator,
+            search_model=search_model,
         )
         result = collect(task, policy, env_url, settings["max_steps"])
+        if search_model is not None:
+            if not policy.query or queries.setdefault(task, policy.query) != policy.query:
+                raise RuntimeError("Frozen search changed or omitted a query")
+            search_count += 1
         return (result, policy.turns) if phase == "train" else result
 
     warm = {}
@@ -268,6 +298,8 @@ def run_seed(
         )
         save(out / "summary.json", summary)
         print(mode, summary[mode], flush=True)
+    if search_model is not None:
+        save(out / "search.json", dict(queries=search_count, tasks=len(queries)))
 
 
 def main():
@@ -276,6 +308,8 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--env-url", default="http://127.0.0.1:5700")
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    parser.add_argument("--lr", type=float, default=1e-6)
+    parser.add_argument("--search-adapter", type=Path, help="Freeze greedy Qwen3.5 search on CPU")
     seeds = parser.add_mutually_exclusive_group()
     seeds.add_argument("--seed", type=int, default=42)
     seeds.add_argument("--seeds", type=int, nargs="+", help="Run each seed in its own directory")

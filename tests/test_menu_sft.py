@@ -2,6 +2,7 @@ import importlib.util
 import json
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 TORCH = importlib.util.find_spec("torch") is not None
 if TORCH:
@@ -91,14 +92,39 @@ class MenuSftTests(unittest.TestCase):
         tuned = SimpleNamespace(
             device="cpu", candidate_logits=lambda p, c: torch.tensor([0.0, 1.0, 0.0])
         )
-        with self.assertRaises(ValueError):
-            MenuPolicy(tuned, tokenizer, 2048, 8, search_model=original)
         policy = MenuPolicy(tuned, tokenizer, 2048, 8, greedy=True, search_model=original)
         request = {"role": "user", "content": "tea, green"}
         first = policy.complete([request], [])
         second = policy.complete([request, first, self.page], [])
         self.assertEqual(first["tool_calls"][0]["function"]["arguments"], {"query": "tea"})
         self.assertEqual(second["tool_calls"][0]["function"]["arguments"], {"asin": "200"})
+
+    def test_frozen_search_never_consumes_sample_or_enters_replay(self):
+        tokenizer = SimpleNamespace(
+            encode=lambda c, **kw: [ord(c)],
+            apply_chat_template=lambda *args, **kw: torch.tensor([[1]]),
+        )
+        search = torch.nn.Parameter(torch.tensor([0.0, 1.0]))
+        downstream = torch.nn.Parameter(torch.tensor([0.0, 1.0, 0.0]))
+        original = SimpleNamespace(device="cpu", candidate_logits=lambda p, c: search)
+        tuned = SimpleNamespace(device="cpu", candidate_logits=lambda p, c: downstream)
+        policy = MenuPolicy(tuned, tokenizer, 2048, 8, search_model=original)
+        request = {"role": "user", "content": "tea, green"}
+        with patch.object(torch, "multinomial", return_value=torch.tensor([1])) as sample:
+            first = policy.complete([request], [])
+            self.assertEqual(policy.query, "tea, green")
+            self.assertEqual(policy.turns, [])
+            sample.assert_not_called()
+            policy.complete([request, first, self.page], [])
+            sample.assert_called_once()
+        self.assertEqual(policy.generated_tokens, 2)
+        self.assertEqual(len(policy.turns), 1)
+        turn = policy.turns[0]
+        replay = turn.log_probs(tuned)
+        torch.testing.assert_close(replay, turn.old)
+        replay.backward()
+        self.assertIsNone(search.grad)
+        self.assertGreater(downstream.grad.abs().sum().item(), 0)
 
     def test_short_final_batch_and_held_out_scoring(self):
         logits = torch.nn.Parameter(torch.tensor([0.01, 0.0]))
