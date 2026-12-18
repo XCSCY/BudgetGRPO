@@ -32,7 +32,22 @@ class FrozenPrefix(torch.nn.Module):
     def device(self):
         return self.model.device
 
-    def forward(self, input_ids, use_cache=False, logits_to_keep=1):
+    def candidate_logits(self, input_ids, candidates):
+        # A CPU menu decision needs only the rows of the output projection it can select.
+        states = self(input_ids, hidden_only=True)
+        head = self.model.get_base_model().lm_head
+        if head.bias is not None:
+            raise ValueError("Expected a bias-free Qwen output head")
+        return torch.nn.functional.linear(states[0, -1], head.weight.index_select(0, candidates))
+
+    def verify_candidates(self, ids):
+        candidates = torch.arange(8, device=ids.device)
+        full = self(ids).logits[0, -1].index_select(0, candidates)
+        selected = self.candidate_logits(ids, candidates)
+        torch.testing.assert_close(full, selected)
+        return (full - selected).abs().max().item()
+
+    def forward(self, input_ids, use_cache=False, logits_to_keep=1, hidden_only=False):
         if self.model.training or use_cache or logits_to_keep != 1 or input_ids.shape[0] != 1:
             raise ValueError("Only eval-mode, one-decision prompts are supported")
         key = tuple(input_ids[0].tolist())
@@ -49,7 +64,12 @@ class FrozenPrefix(torch.nn.Module):
 
             handle = block.register_forward_pre_hook(remember, with_kwargs=True)
             try:
-                result = self.model(input_ids=input_ids, use_cache=False, logits_to_keep=1)
+                if hidden_only:
+                    result = base.model(input_ids=input_ids, use_cache=False).last_hidden_state[
+                        :, -1:
+                    ]
+                else:
+                    result = self.model(input_ids=input_ids, use_cache=False, logits_to_keep=1)
             finally:
                 handle.remove()
             if len(self.cache) > self.capacity:
@@ -59,8 +79,8 @@ class FrozenPrefix(torch.nn.Module):
         self.cache.move_to_end(key)
         args, kwargs = self.cache[key]
         states = block(*args, **kwargs)
-        logits = base.lm_head(base.model.norm(states)[:, -1:])
-        return SimpleNamespace(logits=logits)
+        normalized = base.model.norm(states)[:, -1:]
+        return normalized if hidden_only else SimpleNamespace(logits=base.lm_head(normalized))
 
 
 def verify_replay(policy, ids):

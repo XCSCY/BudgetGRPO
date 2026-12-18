@@ -1,22 +1,23 @@
 # BudgetGRPO
 
-[中文](README.md) · [Method](docs/method.md) · [Synthetic results](synthetic.json) · [GPU pilot](docs/pilot.md) · [Pilot results](docs/pilot-results.json)
+[中文](README.md) · [Method](docs/method.md) · [Synthetic results](synthetic.json) · [GPU pilot](docs/pilot.md) · [Multi-seed results](docs/multiseed-results.json)
 
 How many attempts should a shopping agent spend on each task? BudgetGRPO selects tasks from prior feedback and distributes a fixed number of rollout slots across them. It includes a standard-library simulator, a single-device PyTorch reference trainer and a separate ShopSimulator adapter.
 
 ## Qwen3.5-2B on ShopSimulator
 
-**Strict purchase success stayed at 44% after training.** All four arms started from the same two-example SFT adapter. Each used 24 training rollouts and updated last-block LoRA weights on one RTX 5070 Ti Laptop GPU. The policy selected from visible menu actions and used greedy decoding for validation.
+**BudgetGRPO produced two more informative groups than fixed sampling. Strict purchase success stayed at 44%.** Across three seeds, the four arms used 1,152 training rollouts on CPU and 144 shared warmup rollouts. Each run updated last-block LoRA weights from the same two-example SFT adapter. The policy selected from visible menu actions and used greedy decoding for validation.
 
-| Arm | Distinct training tasks | Informative groups | Optimizer steps | Validation successes | Mean reward |
+| Arm | Rollouts | Informative groups | Informative rate | Uneven rounds | Successes per run |
 |---|---:|---:|---:|---:|---:|
-| SFT start | — | — | — | 22/50 | 0.317119 |
-| fixed | 4 | 5/6 | 6 | 22/50 | 0.307181 |
-| sampling | 3 | 5/6 | 6 | 22/50 | 0.307181 |
-| allocation | 4 | 5/6 | 6 | 22/50 | 0.307181 |
-| budgetgrpo | 3 | 5/6 | 6 | 22/50 | 0.307181 |
+| fixed | 288 | 63/72 | 87.50% | 0/12 | 22/50 |
+| sampling | 288 | 65/72 | 90.28% | 0/12 | 22/50 |
+| allocation | 288 | 64/72 | 88.89% | 2/12 | 22/50 |
+| budgetgrpo | 288 | 65/72 | 90.28% | 1/12 | 22/50 |
 
-Every task kept its original success label. Reward dropped on the same one task in all four arms. Adaptive allocation chose four attempts per task in every round, leaving only two distinct sets of final weights. This single-seed pilot with six training tasks cannot establish an allocation benefit. The 200-task test set was held out.
+Adaptive selection alone matched the combined strategy's informative group count. All 12 runs changed weights, yet every validation task kept its original reward. The [multi-seed study](docs/multiseed.md) used the same 50 validation tasks throughout. The 200-task test set was held out.
+
+The earlier [single-GPU pilot](docs/pilot.md) used a six-task training pool on an RTX 5070 Ti Laptop GPU. Every arm allocated four attempts per task. Mean reward fell from 0.317119 to 0.307181. We compare each experiment with its own device-specific baseline.
 
 ## Reproduce the synthetic CPU experiment
 

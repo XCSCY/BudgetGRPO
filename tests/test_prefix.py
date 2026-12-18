@@ -57,3 +57,16 @@ class ReplayTest(unittest.TestCase):
         policy(ids)
         self.assertEqual(policy.misses, 3)
         self.assertEqual(len(policy.cache), 1)
+
+        # Exercise both the cold and cached paths using nonconsecutive menu labels.
+        ids = ids + 2
+        candidates = torch.tensor([27, 1, 92])
+        full = network(input_ids=ids, use_cache=False, logits_to_keep=1).logits[0, -1, candidates]
+        params = [p for p in network.parameters() if p.requires_grad]
+        expected = torch.autograd.grad(full.sum(), params)
+        for _ in range(2):
+            projected = policy.candidate_logits(ids, candidates)
+            torch.testing.assert_close(full, projected)
+            gradients = torch.autograd.grad(projected.sum(), params)
+            for a, b in zip(gradients, expected, strict=True):
+                torch.testing.assert_close(a, b)

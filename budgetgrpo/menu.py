@@ -88,8 +88,11 @@ class Decision:
 
     def distribution(self, model):
         # Sample and replay the same restricted distribution, including exploration.
-        output = model(input_ids=self.prompt, use_cache=False, logits_to_keep=1)
-        scores = output.logits[0, -1].index_select(0, self.candidates).float()
+        if self.prompt.device.type == "cpu" and hasattr(model, "candidate_logits"):
+            scores = model.candidate_logits(self.prompt, self.candidates).float()
+        else:
+            output = model(input_ids=self.prompt, use_cache=False, logits_to_keep=1)
+            scores = output.logits[0, -1].index_select(0, self.candidates).float()
         probs = (scores / self.temperature).softmax(dim=0)
         return (1 - self.exploration) * probs + self.exploration / probs.numel()
 

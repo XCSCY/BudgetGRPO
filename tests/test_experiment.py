@@ -1,11 +1,89 @@
 import unittest
+from pathlib import Path
+from random import Random
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from budgetgrpo.core import MODES, Outcome, Scheduler
-from budgetgrpo.experiment import comparison, evaluate, pilot_round, stream_seed
-from budgetgrpo.report import audit_rounds, reward_changes
+from budgetgrpo.experiment import check_design, comparison, evaluate, pilot_round, save, stream_seed
+from budgetgrpo.report import aggregate, audit_rounds, reward_changes, warmup_bounds
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_warmup_bounds_are_sufficient_for_uniform_allocation(self):
+        group = [vars(Outcome(i % 2, 3)) for i in range(4)]
+        self.assertTrue(warmup_bounds({"a": group, "b": group})["uniform_guaranteed"])
+        costly = [vars(Outcome(1, 1000, True)) for _ in range(4)]
+        cheap = [vars(Outcome(0, 1)) for _ in range(4)]
+        warm = {"a": costly, "b": cheap}
+        self.assertFalse(warmup_bounds(warm)["uniform_guaranteed"])
+        scheduler = Scheduler(warm, mode="allocation")
+        for task, rows in warm.items():
+            scheduler.tasks[task].observe(Outcome(**row) for row in rows)
+        self.assertEqual(scheduler.plan(2), {"a": 2, "b": 6})
+
+    def make_run(self, root, seed, success=True, lr=1e-6):
+        path = root / f"seed-{seed}"
+        path.mkdir()
+        pool = Random(seed).sample([1, 2, 3], 2)
+        config = dict(seed=seed, train_pool=pool, rounds=1, batch=2, warmup_per_task=1, lr=lr)
+        save(path / "settings.json", config)
+        save(path / "warmup.json", {i: [vars(Outcome(1, 2))] for i in pool})
+        baseline = evaluate([4], lambda *args: Outcome(float(success), 1, success))
+        save(path / "sft.json", baseline)
+        summary = {"sft": comparison(baseline, baseline)}
+        for mode in MODES:
+            folder = path / mode
+            folder.mkdir()
+            save(folder / "validation.json", baseline)
+            sizes = (2, 6) if mode == "budgetgrpo" else (4, 4)
+            plan = dict(zip(pool, sizes, strict=True))
+            row = dict(
+                round=0,
+                groups=2,
+                rollouts=8,
+                plan=plan,
+                rewards={i: [0, 1] * (n // 2) for i, n in plan.items()},
+                informative=2,
+                constant=0,
+                invalid=0,
+                optimizer_steps=2,
+                grad_norms=[1, 1],
+                peak_bytes=10,
+                tokens=10,
+                seconds=2,
+            )
+            save(folder / "training.json", [row])
+            summary[mode] = dict(summary["sft"], delta_l2=0.01, rollouts=8)
+        save(path / "summary.json", summary)
+
+    @patch(
+        "budgetgrpo.report.splits", return_value={"grpo/train": [1, 2, 3], "grpo/validation": [4]}
+    )
+    def test_multiseed_keeps_validation_denominator_and_checks_baseline(self, _):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.make_run(root, 1)
+            self.make_run(root, 2)
+            self.make_run(root, 3, success=False)
+            self.make_run(root, 4, lr=1e-4)
+            result = aggregate(root, root, [1, 2])
+            self.assertEqual(result["validation_tasks"], 1)
+            self.assertEqual(result["summary"]["fixed"]["rollouts"], 16)
+            self.assertEqual(result["summary"]["fixed"]["nonuniform_rounds"], 0)
+            self.assertEqual(result["summary"]["budgetgrpo"]["nonuniform_rounds"], 2)
+            for seeds in ([1, 1], [1, 3], [1, 4]):
+                with self.assertRaises(ValueError):
+                    aggregate(root, root, seeds)
+
+    def test_design_limits_and_distinct_seeds(self):
+        config = dict(batch=6, pool_size=12, rounds=4, seeds=[42, 43, 44])
+        check_design(SimpleNamespace(**config), 12)
+        for change in ({"seeds": [42, 42]}, {"batch": 13}, {"pool_size": 13}, {"rounds": 0}):
+            with self.assertRaises(ValueError):
+                check_design(SimpleNamespace(**{**config, **change}), 12)
+
     def test_equal_budget_and_task_streams(self):
         for mode in MODES:
             scheduler = Scheduler(range(6), mode, seed=42)
@@ -62,6 +140,7 @@ class ExperimentTests(unittest.TestCase):
         stats = audit_rounds([row], {"a", "b"}, 1, 2)
         self.assertEqual(stats["sizes"], {2: 1, 6: 1})
         self.assertEqual(stats["invalid"], 1)
+        self.assertEqual(stats["invalid_group_rollouts"], 2)
         for change in (
             {"constant": 1},
             {"plan": {"a": 4, "b": 4}},

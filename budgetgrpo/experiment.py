@@ -73,64 +73,111 @@ def pilot_round(scheduler, batch, rollout, update_fn):
     )
 
 
+def check_design(args, available):
+    if not 2 <= args.batch <= args.pool_size <= available or args.rounds < 1:
+        raise ValueError("Require 2 <= batch <= pool size <= training split and positive rounds")
+    if args.seeds is not None and len(set(args.seeds)) != len(args.seeds):
+        raise ValueError("Expected distinct seeds")
+
+
 def run(args):
     import torch
     from peft import PeftModel
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    from .menu import MenuPolicy
-    from .policy import update
-
     ids = splits(args.upstream)
-    if not 2 <= args.pool_size <= len(ids["grpo/train"]) or args.rounds < 1:
-        raise ValueError("Invalid pilot size")
+    check_design(args, len(ids["grpo/train"]))
     if not args.model.is_dir() or not args.adapter.is_dir():
         raise ValueError("Local model and SFT adapter required")
-    if not torch.cuda.is_available() or not torch.cuda.is_bf16_supported():
+    if args.device == "cpu" and not args.last_block:
+        raise ValueError("CPU pilot requires --last-block")
+    if args.device == "cuda" and (
+        not torch.cuda.is_available() or not torch.cuda.is_bf16_supported()
+    ):
         raise RuntimeError("The pilot requires a BF16 CUDA GPU")
     out = args.output
     out.mkdir(parents=True, exist_ok=False)
-    torch.manual_seed(args.seed)
-    pool = Random(args.seed).sample(ids["grpo/train"], args.pool_size)
-    validation = ids["grpo/validation"]
+    seeds = args.seeds or [args.seed]
+    torch.manual_seed(seeds[0])
     settings = dict(
-        seed=args.seed,
-        train_pool=pool,
         rounds=args.rounds,
-        batch=2,
+        batch=args.batch,
         warmup_per_task=4,
         context=2048,
         max_steps=8,
         lr=1e-6,
         torch=torch.__version__,
-        device=torch.cuda.get_device_name(),
+        device=torch.cuda.get_device_name() if args.device == "cuda" else "cpu",
         adapter_sha256=hashlib.sha256(
             (args.adapter / "adapter_model.safetensors").read_bytes()
         ).hexdigest(),
     )
-    save(out / "settings.json", settings)
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
     base = AutoModelForCausalLM.from_pretrained(
         args.model, dtype=torch.bfloat16, local_files_only=True, attn_implementation="sdpa"
-    ).to("cuda")
+    ).to(args.device)
     model = PeftModel.from_pretrained(base, args.adapter, local_files_only=True, is_trainable=True)
     model.eval()
     adapter = model
     if args.last_block:
         from .prefix import FrozenPrefix, verify_replay
 
-        model = FrozenPrefix(adapter)
+        model = FrozenPrefix(adapter, capacity=768 if args.seeds else 384)
         probe = tokenizer("Choose the next action.", return_tensors="pt").input_ids.to(model.device)
         settings["replay_check"] = verify_replay(model, probe)
+        if args.device == "cpu":
+            settings["threads"] = torch.get_num_threads()
+            settings["replay_check"]["candidate_diff"] = model.verify_candidates(probe)
         print("replay check", settings["replay_check"], flush=True)
     params = [p for p in model.parameters() if p.requires_grad]
     settings.update(last_block=args.last_block, trainable=sum(p.numel() for p in params))
-    save(out / "settings.json", settings)
     original = [p.detach().clone() for p in params]
+
+    def restore():
+        # Reset before warmup too, so later seeds never inherit earlier updates.
+        with torch.no_grad():
+            for p, start in zip(params, original, strict=True):
+                p.copy_(start)
+                p.grad = None
+
+    for seed in seeds:
+        torch.manual_seed(seed)
+        restore()
+        directory = out
+        if args.seeds:
+            directory = out / f"seed-{seed}"
+            directory.mkdir()
+        pool = Random(seed).sample(ids["grpo/train"], args.pool_size)
+        config = dict(settings, seed=seed, train_pool=pool)
+        print("seed", seed, flush=True)
+        run_seed(
+            directory,
+            config,
+            ids["grpo/validation"],
+            args.env_url,
+            model,
+            adapter,
+            tokenizer,
+            params,
+            original,
+            restore,
+        )
+
+
+def run_seed(
+    out, settings, validation, env_url, model, adapter, tokenizer, params, original, restore
+):
+    import torch
+
+    from .menu import MenuPolicy
+    from .policy import update
+
+    save(out / "settings.json", settings)
+    pool = settings["train_pool"]
 
     def rollout(phase, task, attempt):
         generator = torch.Generator(device=model.device).manual_seed(
-            stream_seed(args.seed, phase, task, attempt)
+            stream_seed(settings["seed"], phase, task, attempt)
         )
         policy = MenuPolicy(
             model,
@@ -140,7 +187,7 @@ def run(args):
             greedy=phase == "validation",
             generator=generator,
         )
-        result = collect(task, policy, args.env_url, settings["max_steps"])
+        result = collect(task, policy, env_url, settings["max_steps"])
         return (result, policy.turns) if phase == "train" else result
 
     warm = {}
@@ -155,18 +202,18 @@ def run(args):
     print("sft", summary["sft"], flush=True)
 
     for mode in MODES:
-        with torch.no_grad():
-            for p, start in zip(params, original, strict=True):
-                p.copy_(start)
+        restore()
         optimizer = torch.optim.AdamW(params, lr=settings["lr"])
-        scheduler = Scheduler(pool, mode, args.seed)
+        scheduler = Scheduler(pool, mode, settings["seed"])
         for task in pool:
             scheduler.tasks[task].observe(warm[task])
         directory = out / mode
         directory.mkdir()
         logs = []
-        torch.cuda.reset_peak_memory_stats()
-        for index in range(args.rounds):
+        cuda = model.device.type == "cuda"
+        if cuda:
+            torch.cuda.reset_peak_memory_stats()
+        for index in range(settings["rounds"]):
             start = time.monotonic()
             row = pilot_round(
                 scheduler,
@@ -174,11 +221,12 @@ def run(args):
                 rollout,
                 partial(update, model, optimizer),
             )
-            torch.cuda.synchronize()
+            if cuda:
+                torch.cuda.synchronize()
             row.update(
                 round=index,
                 seconds=time.monotonic() - start,
-                peak_bytes=torch.cuda.max_memory_allocated(),
+                peak_bytes=torch.cuda.max_memory_allocated() if cuda else None,
             )
             logs.append(row)
             save(directory / "training.json", logs)
@@ -227,7 +275,11 @@ def main():
     for name in ("upstream", "model", "adapter", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--env-url", default="http://127.0.0.1:5700")
-    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
+    seeds = parser.add_mutually_exclusive_group()
+    seeds.add_argument("--seed", type=int, default=42)
+    seeds.add_argument("--seeds", type=int, nargs="+", help="Run each seed in its own directory")
+    parser.add_argument("--batch", type=int, default=2)
     parser.add_argument("--pool-size", type=int, default=6)
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument(

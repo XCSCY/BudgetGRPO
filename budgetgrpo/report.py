@@ -5,9 +5,10 @@ import json
 import math
 from collections import Counter
 from pathlib import Path
+from random import Random
 from statistics import fmean
 
-from .core import MODES, Outcome
+from .core import MODES, Outcome, Scheduler
 from .experiment import comparison, save
 from .shopping import splits
 
@@ -44,6 +45,7 @@ def audit_rounds(rows, pool, rounds, batch):
     visits = Counter()
     sizes = Counter()
     per_round = []
+    invalid_group_rollouts = 0
     for idx, row in enumerate(rows):
         plan = row["plan"]
         if (
@@ -63,6 +65,8 @@ def audit_rounds(rows, pool, rounds, batch):
                 raise ValueError("Non-finite reward")
             if any(r is None for r in values):
                 counts["invalid"] += 1
+                # One missing reward removes the entire group from the objective.
+                invalid_group_rollouts += n
             elif max(values) - min(values) <= 1e-8:
                 counts["constant"] += 1
             else:
@@ -91,8 +95,13 @@ def audit_rounds(rows, pool, rounds, batch):
         )
     return dict(
         distinct_tasks=len(visits),
+        invalid_group_rollouts=invalid_group_rollouts,
         sizes=dict(sorted(sizes.items())),
-        peak_allocated_gib=max(r["peak_bytes"] for r in rows) / 2**30,
+        peak_allocated_gib=(
+            max(r["peak_bytes"] for r in rows) / 2**30
+            if all(r["peak_bytes"] is not None for r in rows)
+            else None
+        ),
         by_round=per_round,
         **{
             k: sum(r[k] for r in rows)
@@ -113,7 +122,10 @@ def audit_rounds(rows, pool, rounds, batch):
 def summarize(folder, upstream):
     ids = splits(upstream)
     settings = read(folder / "settings.json")
-    pool = {str(i) for i in settings.pop("train_pool")}
+    tasks = settings.pop("train_pool")
+    if tasks != Random(settings["seed"]).sample(ids["grpo/train"], len(tasks)):
+        raise ValueError("Training pool does not match the recorded seed")
+    pool = {str(i) for i in tasks}
     warm = read(folder / "warmup.json")
     if (
         not pool <= set(map(str, ids["grpo/train"]))
@@ -162,15 +174,116 @@ def summarize(folder, upstream):
     return report
 
 
+def arm_metrics(arm):
+    training = arm["training"]
+    validation = arm["validation_vs_sft"]
+    rounds = training["by_round"]
+    return dict(
+        distinct_tasks=training["distinct_tasks"],
+        group_sizes=training["sizes"],
+        nonuniform_rounds=sum(any(n != 4 for n in row["sizes"]) for row in rounds),
+        informative=training["informative"],
+        groups=training["groups"],
+        invalid=training["invalid"],
+        invalid_group_rollouts=training["invalid_group_rollouts"],
+        rollouts=training["rollouts"],
+        optimizer_steps=training["optimizer_steps"],
+        delta_l2=arm["delta_l2"],
+        successes=validation["successes"],
+        wins=validation["wins"],
+        losses=validation["losses"],
+        valid=validation["valid"],
+        mean_valid_reward=validation["mean_valid_reward"],
+        reward_vs_sft=arm["reward_vs_sft"],
+    )
+
+
+def warmup_bounds(warm):
+    # Strict separation guarantees the first pair for every task beats any second pair.
+    scheduler = Scheduler(warm)
+    for task, rows in warm.items():
+        scheduler.tasks[task].observe(Outcome(**row) for row in rows)
+    histories = scheduler.tasks.values()
+    total = sum(h.count for h in histories)
+    reference = max(1, sum(h.tokens for h in histories) / max(total, 1))
+    first = min((h.useful(4) - h.useful(2)) * h.weight(reference) for h in histories)
+    second = max((h.useful(6) - h.useful(4)) * h.weight(reference) for h in histories)
+    return dict(min_gain_2_to_4=first, max_gain_4_to_6=second, uniform_guaranteed=first > second)
+
+
+def aggregate(folder, upstream, seeds):
+    if len(seeds) < 2 or len(set(seeds)) != len(seeds):
+        raise ValueError("Supply at least two distinct seeds")
+    baseline = None
+    common = {}
+    runs = []
+    for seed in seeds:
+        path = folder / f"seed-{seed}"
+        report = summarize(path, upstream)
+        settings = report["settings"].copy()
+        if settings.pop("seed") != seed:
+            raise ValueError("Seed does not match the run directory")
+        settings["pool_size"] = report["pool_size"]
+        # The same validation tasks recur across seeds. Keep task counts per run.
+        start = sorted(read(path / "sft.json"), key=lambda row: row["task"])
+        if baseline is None:
+            baseline = settings, start
+            common = dict(
+                settings=settings,
+                rounds_per_arm=settings["rounds"] * len(seeds),
+                warmup_rollouts=report["warmup_rollouts"] * len(seeds),
+                validation_tasks=report["validation_tasks"],
+                sft=report["arms"]["sft"]["validation_vs_sft"],
+            )
+        elif (settings, start) != baseline:
+            raise ValueError("Mismatched configuration or SFT baseline")
+        arms = {mode: arm_metrics(report["arms"][mode]) for mode in MODES}
+        runs.append(
+            dict(
+                seed=seed,
+                warmup_bounds=warmup_bounds(read(path / "warmup.json")),
+                arms=arms,
+                combined_vs_fixed=report["combined_vs_fixed"],
+            )
+        )
+
+    summary = {}
+    for mode in MODES:
+        rows = [run["arms"][mode] for run in runs]
+        summary[mode] = {
+            key: sum(row[key] for row in rows)
+            for key in (
+                "nonuniform_rounds",
+                "informative",
+                "groups",
+                "invalid",
+                "invalid_group_rollouts",
+                "rollouts",
+                "optimizer_steps",
+            )
+        }
+        summary[mode]["mean_successes"] = fmean(row["successes"] for row in rows)
+        summary[mode]["informative_delta_vs_fixed"] = [
+            row["informative"] - run["arms"]["fixed"]["informative"]
+            for row, run in zip(rows, runs, strict=True)
+        ]
+    return dict(**common, summary=summary, runs=runs)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, type=Path)
     parser.add_argument("--upstream", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--seeds", type=int, nargs="+", help="Audit and combine seed directories")
     args = parser.parse_args()
     if args.output.exists():
         raise FileExistsError(args.output)
-    save(args.output, summarize(args.run, args.upstream))
+    if args.seeds:
+        report = aggregate(args.run, args.upstream, args.seeds)
+    else:
+        report = summarize(args.run, args.upstream)
+    save(args.output, report)
 
 
 if __name__ == "__main__":
