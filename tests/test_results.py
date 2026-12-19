@@ -3,6 +3,7 @@
 import hashlib
 import json
 import unittest
+from collections import Counter
 from pathlib import Path
 
 from budgetgrpo.inspection import summarize
@@ -12,6 +13,39 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
 class CloudResultsTests(unittest.TestCase):
+    def test_kl_transitions_reconcile_with_both_models_and_paired_scores(self):
+        study = read(DOCS / "kl-results.json")
+        control, regularized = (study["runs"][name] for name in ("control", "regularized"))
+        self.assertEqual(regularized["settings"], dict(control["settings"], kl_beta=0.1))
+        self.assertEqual(
+            control["validation_counts"]["sft"], regularized["validation_counts"]["sft"]
+        )
+        for arm in ("budgetgrpo", "stratified"):
+            result = study["regularized_vs_control"][arm]
+            rows = result["transitions"]
+            self.assertEqual(
+                {k: sum(v.values()) for k, v in rows.items()}, control["validation_counts"][arm]
+            )
+            after = Counter()
+            for counts in rows.values():
+                after.update(counts)
+            self.assertEqual(after, regularized["validation_counts"][arm])
+            kept = rows["gold_purchase"]["gold_purchase"]
+            self.assertEqual(result["wins"], after["gold_purchase"] - kept)
+            self.assertEqual(result["losses"], sum(rows["gold_purchase"].values()) - kept)
+            valid_pairs = sum(
+                n for k, row in rows.items() for v, n in row.items() if "invalid" not in (k, v)
+            )
+            self.assertEqual(valid_pairs, result["both_valid"]["tasks"])
+            self.assertEqual(result["tasks"], 50)
+            self.assertTrue(result["first_round"]["matched_rollout_stats"])
+            self.assertEqual(result["first_round"]["regularized_kl"][0], 0)
+            for run in (control, regularized):
+                training = run["arms"][arm]["training"]
+                self.assertEqual(training["rollouts"], 576)
+                self.assertEqual(training["optimizer_steps"], 48)
+                self.assertEqual(run["frozen_search"]["queries"], 1702)
+
     def test_inspection_pairs_keep_invalid_tasks_and_count_list_stops(self):
         invalid = dict(task="a", list_stop=False, valid=False, success=False)
         stop = dict(

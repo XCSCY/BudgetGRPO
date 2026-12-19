@@ -33,7 +33,7 @@ The independent arm regressed on seed 43. Excluding that seed reverses the compa
 
 ## Implementation
 
-The [decision study](docs/decision-study.md) checks whether requiring a product visit prevents early stops. In a paired CPU replay, only 2 of 17 early stops occurred on the results page. The same guide covers the optional exact menu KL penalty and a separate pool of 168 unused SFT validation tasks.
+The [decision study](docs/decision-study.md) tracks why outcomes changed. Adding an exact menu KL penalty on seed 43 raised stratified validation successes from 24/50 to 29/50. Independent sampling stayed at 19/50. SFT scored 27/50. We selected this seed after a regression, so the result needs replication. [Paired counts and transitions](docs/kl-results.json)
 
 The [scheduler](budgetgrpo/core.py) commits to a budget before rollout. The [PyTorch update](budgetgrpo/policy.py) weights tasks equally and scores generated actions. The [shopping integration](budgetgrpo/shopping.py) checks split identities, and the [paired analysis](budgetgrpo/study.py) resamples whole tasks.
 
