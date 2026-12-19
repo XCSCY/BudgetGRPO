@@ -139,23 +139,114 @@ class LocalPolicy:
         return assistant(self.tokenizer.decode(emitted, skip_special_tokens=False), len(self.turns))
 
 
-def update(model, optimizer, traces, signals, epochs=2, clip=0.2, grad_norms=None):
+@torch.no_grad()
+def reference_distributions(model, turns, reference):
+    """Score fixed menus with the starting adapter, before building a replay graph."""
+    params = [p for p in model.parameters() if p.requires_grad]
+    if not params or reference is None or len(params) != len(reference):
+        raise ValueError("KL requires a snapshot of the initial trainable parameters")
+    if any(p.shape != r.shape for p, r in zip(params, reference, strict=True)):
+        raise ValueError("Reference shape mismatch")
+    # Only the LoRA parameters change. Reuse the frozen base and restore even
+    # if a reference forward raises. No live autograd graph spans the swap.
+    current = [p.detach().clone() for p in params]
+    try:
+        for p, initial in zip(params, reference, strict=True):
+            p.copy_(initial)
+        return [turn.distribution(model) for turn in turns]
+    finally:
+        for p, saved in zip(params, current, strict=True):
+            p.copy_(saved)
+
+
+def group_menus(entries):
+    groups = {}
+    for turn, adv, denominator in entries:
+        key = (
+            tuple(turn.prompt[0].tolist()),
+            tuple(turn.candidates.tolist()),
+            turn.temperature,
+            turn.exploration,
+        )
+        groups.setdefault(key, []).append((turn, adv, denominator))
+    return list(groups.values())
+
+
+def surrogate_loss(logp, turn, adv, clip):
+    ratio = torch.exp(logp - turn.old.detach())
+    return -torch.minimum(ratio * adv, ratio.clamp(1 - clip, 1 + clip) * adv).sum()
+
+
+def replay_menu(model, entries, clip, beta, target):
+    # Accumulate action gradients on identical menus before the BF16 backward.
+    # Otherwise opposite advantages can round away a small reference penalty.
+    probs = entries[0][0].distribution(model)
+    logp = probs.clamp_min(torch.finfo(probs.dtype).tiny).log()
+    policy = sum(
+        surrogate_loss(logp[t.index].reshape(1), t, adv, clip) / denominator
+        for t, adv, denominator in entries
+    )
+    if target is None:
+        policy.backward()
+        return None
+    # Normalize in double precision to resolve small divergences of near-equal menus.
+    p, q = probs.double(), target.double()
+    p, q = p / p.sum(), q / q.sum()
+    tiny = torch.finfo(p.dtype).tiny
+    kl = (p * (p.clamp_min(tiny).log() - q.clamp_min(tiny).log())).sum()
+    penalty = kl * sum(1 / denominator for _, _, denominator in entries)
+    (policy + beta * penalty).backward()
+    return penalty.detach()
+
+
+def update(
+    model,
+    optimizer,
+    traces,
+    signals,
+    epochs=2,
+    clip=0.2,
+    grad_norms=None,
+    *,
+    kl_beta=0.0,
+    reference=None,
+    kl_values=None,
+    share_menus=False,
+):
+    if not 0 <= kl_beta < float("inf"):
+        raise ValueError("KL coefficient must be finite and nonnegative")
     active = [i for i, s in signals.items() if s is not None]
     if not active:
         return 0
+    entries = []
+    for i in active:
+        for turns, adv in zip(traces[i], signals[i], strict=True):
+            length = sum(t.old.numel() for t in turns)
+            if not length:
+                raise ValueError("Cannot update from an empty action trace")
+            # Equal weight per group and per rollout, independent of n and trajectory length.
+            denominator = len(active) * len(signals[i]) * length
+            entries.extend((t, adv, denominator) for t in turns)
+    if kl_beta or share_menus:
+        groups = group_menus(entries)
+        targets = (
+            reference_distributions(model, (g[0][0] for g in groups), reference)
+            if kl_beta
+            else [None] * len(groups)
+        )
     for _ in range(epochs):
         optimizer.zero_grad(set_to_none=True)
-        for i in active:
-            for turns, adv in zip(traces[i], signals[i], strict=True):
-                length = sum(t.old.numel() for t in turns)
-                if not length:
-                    raise ValueError("Cannot update from an empty action trace")
-                # Equal weight per group and per rollout, independent of n and trajectory length.
-                denominator = len(active) * len(signals[i]) * length
-                for turn in turns:
-                    ratio = torch.exp(turn.log_probs(model) - turn.old.detach())
-                    surrogate = torch.minimum(ratio * adv, ratio.clamp(1 - clip, 1 + clip) * adv)
-                    (-surrogate.sum() / denominator).backward()
+        if kl_beta or share_menus:
+            penalties = [
+                replay_menu(model, g, clip, kl_beta, ref)
+                for g, ref in zip(groups, targets, strict=True)
+            ]
+            if kl_beta and kl_values is not None:
+                kl_values.append(torch.stack(penalties).sum().item())
+        else:
+            for turn, adv, denominator in entries:
+                loss = surrogate_loss(turn.log_probs(model), turn, adv, clip)
+                (loss / denominator).backward()
         norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
         if grad_norms is not None:
             grad_norms.append(norm.item())

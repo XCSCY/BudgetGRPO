@@ -112,6 +112,8 @@ def check_design(args, available):
         raise ValueError("Expected distinct seeds")
     if not 0 < args.lr < float("inf"):
         raise ValueError("Learning rate must be positive and finite")
+    if not 0 <= args.kl_beta < float("inf"):
+        raise ValueError("KL coefficient must be finite and nonnegative")
     if args.stratified_study and args.search_adapter is None:
         raise ValueError("The paired sampling study requires a frozen search adapter")
 
@@ -150,6 +152,12 @@ def run(args):
     )
     if args.stratified_study:
         settings["stratified_study"] = True
+    if args.kl_beta:
+        settings["kl_beta"] = args.kl_beta
+    if args.kl_beta or args.share_menus:
+        settings["share_menus"] = True
+    if args.inspect_first:
+        settings["inspect_first"] = True
     tokenizer = AutoTokenizer.from_pretrained(args.model, local_files_only=True)
     search_model = None
     if args.search_adapter is not None:
@@ -254,6 +262,7 @@ def run_seed(
             generator=generator,
             search_model=search_model,
             draws=draws,
+            inspect_first=settings.get("inspect_first", False),
         )
         terminal = {} if record_terminals else None
         result = collect(task, policy, env_url, settings["max_steps"], terminal=terminal)
@@ -296,14 +305,25 @@ def run_seed(
             torch.cuda.reset_peak_memory_stats()
         for index in range(settings["rounds"]):
             start = time.monotonic()
+            kl_values = []
             row = pilot_round(
                 scheduler,
                 settings["batch"],
                 rollout,
-                partial(update, model, optimizer),
+                partial(
+                    update,
+                    model,
+                    optimizer,
+                    kl_beta=settings.get("kl_beta", 0.0),
+                    reference=original,
+                    kl_values=kl_values,
+                    share_menus=settings.get("share_menus", False),
+                ),
                 draw_group=draw_group if stratified else None,
                 track_paths=settings.get("stratified_study", False),
             )
+            if settings.get("kl_beta"):
+                row["kl_to_sft"] = kl_values
             if cuda:
                 torch.cuda.synchronize()
             row.update(
@@ -364,6 +384,15 @@ def main():
     parser.add_argument("--env-url", default="http://127.0.0.1:5700")
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     parser.add_argument("--lr", type=float, default=1e-6)
+    parser.add_argument(
+        "--share-menus", action="store_true", help="Share identical menu replays as in KL runs"
+    )
+    parser.add_argument(
+        "--kl-beta", type=float, default=0.0, help="KL weight to the initial menu policy"
+    )
+    parser.add_argument(
+        "--inspect-first", action="store_true", help="Inspect a visible product before stopping"
+    )
     parser.add_argument(
         "--record-terminals", action="store_true", help="Save private outcome labels"
     )

@@ -39,7 +39,7 @@ def reward_changes(reference, rows):
     )
 
 
-def audit_rounds(rows, pool, rounds, batch, *, track_paths=False):
+def audit_rounds(rows, pool, rounds, batch, *, track_paths=False, kl_beta=0.0):
     if len(rows) != rounds:
         raise ValueError("Incomplete training run")
     visits = Counter()
@@ -47,6 +47,9 @@ def audit_rounds(rows, pool, rounds, batch, *, track_paths=False):
     per_round = []
     invalid_group_rollouts = 0
     paths = Counter()
+    divergences = []
+    if not 0 <= kl_beta < float("inf"):
+        raise ValueError("Invalid KL coefficient")
     for idx, row in enumerate(rows):
         plan = row["plan"]
         if (
@@ -92,6 +95,14 @@ def audit_rounds(rows, pool, rounds, batch, *, track_paths=False):
             or not all(math.isfinite(v) for v in row["grad_norms"])
         ):
             raise ValueError("Invalid optimizer diagnostics")
+        if kl_beta:
+            values = row.get("kl_to_sft", [])
+            # FP32 roundoff can put an identical pair just below zero.
+            if len(values) != steps or any(not math.isfinite(v) or v < -1e-6 for v in values):
+                raise ValueError("Missing or invalid KL measurements")
+            divergences.extend(values)
+        elif "kl_to_sft" in row:
+            raise ValueError("Unexpected KL measurements")
         visits.update(plan.keys())
         sizes.update(plan.values())
         per_round.append(
@@ -128,6 +139,9 @@ def audit_rounds(rows, pool, rounds, batch, *, track_paths=False):
     if track_paths:
         stats["single_path_groups"] = paths[1]
         stats["distinct_paths"] = sum(n * count for n, count in paths.items())
+    if divergences:
+        stats["mean_kl_to_sft"] = fmean(divergences)
+        stats["max_kl_to_sft"] = max(divergences)
     return stats
 
 
@@ -177,6 +191,7 @@ def summarize(folder, upstream):
                 settings["rounds"],
                 settings["batch"],
                 track_paths=study,
+                kl_beta=settings.get("kl_beta", 0.0),
             )
             stats["delta_l2"] = logs[mode]["delta_l2"]
             if not math.isfinite(stats["delta_l2"]) or stats["delta_l2"] < 0:
@@ -273,6 +288,10 @@ def aggregate(folder, upstream, seeds):
             raise ValueError("Mismatched configuration or SFT baseline")
         modes = experiment_modes(settings)
         arms = {mode: arm_metrics(report["arms"][mode]) for mode in modes}
+        if settings.get("kl_beta"):
+            for mode in modes:
+                for key in ("mean_kl_to_sft", "max_kl_to_sft"):
+                    arms[mode][key] = report["arms"][mode]["training"].get(key)
         pair = "combined_vs_fixed"
         extra = ()
         if settings.get("stratified_study"):

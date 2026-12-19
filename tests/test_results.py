@@ -5,12 +5,43 @@ import json
 import unittest
 from pathlib import Path
 
+from budgetgrpo.inspection import summarize
 from budgetgrpo.report import read
 
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
 class CloudResultsTests(unittest.TestCase):
+    def test_inspection_pairs_keep_invalid_tasks_and_count_list_stops(self):
+        invalid = dict(task="a", list_stop=False, valid=False, success=False)
+        stop = dict(
+            task="b",
+            list_stop=True,
+            valid=True,
+            success=False,
+            reward=0,
+            reward_type="early_abstain",
+        )
+        buy = dict(stop, list_stop=False, success=True, reward=1, reward_type="gold_purchase")
+        summary = summarize([(invalid, invalid), (stop, buy)])
+        self.assertEqual(summary["arms"]["baseline"]["stopped_on_list"], 1)
+        self.assertEqual(summary["arms"]["inspect_first"]["terminals"]["invalid"], 1)
+        self.assertEqual(summary["paired"]["valid"], 1)
+        self.assertEqual(summary["paired"]["delta"], 0.5)
+
+    def test_inspection_report_reconciles_with_terminal_counts(self):
+        report = read(DOCS / "inspection-results.json")
+        pairs = report["paired"]
+        left, right = (report["arms"][name] for name in ("baseline", "inspect_first"))
+        for arm in (left, right):
+            counts = arm["terminals"]
+            self.assertEqual(sum(counts.values()), pairs["tasks"])
+            self.assertEqual(counts["gold_purchase"], arm["successes"])
+            self.assertLessEqual(arm["stopped_on_list"], counts["early_abstain"])
+        delta = right["successes"] - left["successes"]
+        self.assertEqual(delta, pairs["wins"] - pairs["losses"])
+        self.assertAlmostEqual(delta / pairs["tasks"], pairs["delta"])
+
     def test_learning_rate_results_reconcile_with_each_seed(self):
         prior = read(DOCS / "cloud-scale.json")
         current = read(DOCS / "lr-results.json")

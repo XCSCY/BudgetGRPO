@@ -42,6 +42,41 @@ class MenuTests(unittest.TestCase):
         self.assertEqual(choices[0].arguments, {"asin": "12345678"})
         self.assertEqual(menu("test", page, 1)[1][0].name, "finish_without_purchase")
 
+    def test_inspection_masks_only_stop_and_preserves_forced_exit(self):
+        class StopModel:
+            device = "cpu"
+
+            def candidate_logits(self, prompt, codes):
+                return torch.tensor([0.0, 1.0, 12.0])[codes]
+
+        tokenizer = SimpleNamespace(
+            encode=lambda letter, **kw: [ord(letter) - ord("A")],
+            apply_chat_template=lambda *args, **kw: torch.tensor([[0]]),
+        )
+        policy = MenuPolicy(StopModel(), tokenizer, 32, 8, greedy=True, inspect_first=True)
+        request = {"role": "user", "content": "tea"}
+        results = (
+            "page_type: search_results\n1|12345678|2|a|b|c|d\n2|23456789|3|x|y|z|w\n"
+            '可点击的按钮: ["12345678","23456789"]'
+        )
+        detail = (
+            "page_type: product_detail\navailable_options: {}\nselected_options: {}\n"
+            '可点击的按钮: ["buy now"]'
+        )
+        for page in (results, detail):
+            policy.complete([request, {"role": "tool", "content": page}], [])
+        self.assertEqual(policy.actions, ["open_product", "finish_without_purchase"])
+        self.assertEqual(policy.turns[0].candidates.tolist(), [0, 1])
+        policy.actions = []
+        for buttons, expected in [
+            ('["12345678"]', "open_product"),
+            ("[]", "finish_without_purchase"),
+        ]:
+            page = results.replace('["12345678","23456789"]', buttons)
+            policy.complete([request, {"role": "tool", "content": page}], [])
+            self.assertEqual(policy.actions.pop(), expected)
+        self.assertEqual(len(policy.turns), 2)
+
     def test_require_visible_variant_before_buying(self):
         page = (
             'page_type: product_detail\navailable_options: {"size":["S","XL"]}\n'

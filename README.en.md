@@ -33,6 +33,8 @@ The independent arm regressed on seed 43. Excluding that seed reverses the compa
 
 ## Implementation
 
+The [decision study](docs/decision-study.md) checks whether requiring a product visit prevents early stops. In a paired CPU replay, only 2 of 17 early stops occurred on the results page. The same guide covers the optional exact menu KL penalty and a separate pool of 168 unused SFT validation tasks.
+
 The [scheduler](budgetgrpo/core.py) commits to a budget before rollout. The [PyTorch update](budgetgrpo/policy.py) weights tasks equally and scores generated actions. The [shopping integration](budgetgrpo/shopping.py) checks split identities, and the [paired analysis](budgetgrpo/study.py) resamples whole tasks.
 
 Earlier experiments cover [menu supervision](docs/menu-sft.md), [frozen search](docs/staged-grpo.md), [stratification](docs/stratified.md) and the [single-seed GPU pilot](docs/cloud-pilot.md).

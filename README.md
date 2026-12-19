@@ -84,6 +84,7 @@ python -m budgetgrpo train --help
 
 | 研究问题 | 实验记录 |
 |---|---|
+| 过早放弃发生在哪一步？ | [50 题配对回放、KL 对照方案与补充评测清单](docs/decision-study.md) |
 | 调度规则如何影响采样？ | [单卡试跑](docs/pilot.md) · [四种策略消融](docs/multiseed.md) |
 | 微调后搜索词为什么会改变？ | [菜单监督微调](docs/menu-sft.md) · [冻结搜索](docs/staged-grpo.md) |
 | 怎样减少完全重复的动作路径？ | [分层采样](docs/stratified.md) · [早期验证复核](docs/validation-review.json) |

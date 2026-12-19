@@ -1,0 +1,49 @@
+{
+  "arms": {
+    "baseline": {
+      "terminals": {
+        "gold_purchase": 19,
+        "early_abstain": 17,
+        "partial_alternative_purchase": 12,
+        "wrong_purchase": 2
+      },
+      "stopped_on_list": 2,
+      "successes": 19
+    },
+    "inspect_first": {
+      "terminals": {
+        "gold_purchase": 20,
+        "early_abstain": 16,
+        "partial_alternative_purchase": 12,
+        "wrong_purchase": 2
+      },
+      "stopped_on_list": 0,
+      "successes": 20
+    }
+  },
+  "paired": {
+    "tasks": 50,
+    "wins": 1,
+    "losses": 0,
+    "delta": 0.02,
+    "delta_ci95": [
+      0.0,
+      0.06
+    ],
+    "mcnemar_p": 1.0,
+    "successes": 20,
+    "valid": 50,
+    "mean_valid_reward": 0.25453125
+  },
+  "cpu_vs_cloud_mismatches": {
+    "success": 1,
+    "reward": 3,
+    "valid": 0,
+    "tokens": 2
+  },
+  "seed": 43,
+  "arm": "budgetgrpo",
+  "learning_rate": 5e-05,
+  "device": "cpu",
+  "threads": 4
+}

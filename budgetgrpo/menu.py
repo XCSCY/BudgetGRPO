@@ -159,11 +159,13 @@ class MenuPolicy:
         generator=None,
         search_model=None,
         draws=None,
+        inspect_first=False,
     ):
         if not 0 <= exploration < 1 or not 0 < temperature < float("inf") or max_steps < 2:
             raise ValueError("Invalid sampling settings")
         self.search_model = search_model
         self.draws = draws
+        self.inspect_first = inspect_first
         self.query = None
         self.model, self.tokenizer = model, tokenizer
         self.max_steps, self.context = max_steps, context
@@ -186,6 +188,16 @@ class MenuPolicy:
         index = 0
         if len(choices) > 1:
             ids, codes = encode_menu(self.tokenizer, request, context, choices, self.context)
+            # Keep the prompt and product scores comparable. Restrict only the
+            # final stop action on a nonempty list, never the buy/stop decision.
+            if (
+                self.inspect_first
+                and "open_product" not in self.actions
+                and choices[0].name == "open_product"
+                and choices[-1].name == "finish_without_purchase"
+            ):
+                choices, codes = choices[:-1], codes[:-1]
+        if len(choices) > 1:
             fixed_search = page is None and self.search_model is not None
             model = self.search_model if fixed_search else self.model
             device = model.device

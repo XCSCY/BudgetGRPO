@@ -184,6 +184,7 @@ class ExperimentTests(unittest.TestCase):
             rounds=4,
             seeds=[42, 43, 44],
             lr=1e-4,
+            kl_beta=0.0,
             stratified_study=False,
             search_adapter=None,
         )
@@ -195,6 +196,8 @@ class ExperimentTests(unittest.TestCase):
             {"rounds": 0},
             {"lr": 0},
             {"lr": float("nan")},
+            {"kl_beta": -0.1},
+            {"kl_beta": float("inf")},
             {"lr": float("inf")},
             {"stratified_study": True},
         ):
