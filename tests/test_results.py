@@ -10,6 +10,43 @@ from budgetgrpo.report import read
 DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
+class CloudResultsTests(unittest.TestCase):
+    def test_cloud_budget_and_paired_validation(self):
+        study = read(DOCS / "cloud-scale.json")
+        audit = read(DOCS / "cloud-scale-audit.json")
+        paired = audit["paired"]
+        runs = study["runs"]
+        self.assertEqual([run["seed"] for run in runs], [42, 43, 44])
+        self.assertEqual(study["validation_tasks"], paired["tasks"])
+        self.assertEqual(paired["tasks"], 50)
+        for run, pair in zip(runs, paired["runs"], strict=True):
+            self.assertEqual(run["seed"], pair["seed"])
+            self.assertEqual(run["stratified_vs_budgetgrpo"], pair["stratified"])
+            self.assertEqual(run["frozen_search"]["queries"], 400 + 2 * 576 + 3 * 50)
+            for arm, key in (("budgetgrpo", "original"), ("stratified", "stratified")):
+                metrics = run["arms"][arm]
+                self.assertEqual(metrics["successes"], pair[key]["successes"])
+                self.assertEqual(metrics["rollouts"], 576)
+                self.assertEqual(metrics["groups"], 144)
+                self.assertEqual(
+                    sum(metrics[k] for k in ("informative", "constant", "invalid")), 144
+                )
+                self.assertEqual(sum(int(k) * v for k, v in metrics["group_sizes"].items()), 576)
+
+        for arm in ("budgetgrpo", "stratified"):
+            rows = [run["arms"][arm] for run in runs]
+            for field in ("rollouts", "groups", "informative", "single_path_groups"):
+                self.assertEqual(study["summary"][arm][field], sum(row[field] for row in rows))
+            rate = sum(row["successes"] for row in rows) / (len(rows) * paired["tasks"])
+            self.assertAlmostEqual(rate, paired["success_rate"][arm])
+            self.assertAlmostEqual(audit["metrics"][arm]["vs_sft"], rate - 27 / 50)
+
+        # Omit each seed in turn to check the sensitivity table in the report.
+        gaps = [r["stratified"]["successes"] - r["original"]["successes"] for r in paired["runs"]]
+        self.assertAlmostEqual(paired["delta"], sum(gaps) / (len(gaps) * paired["tasks"]))
+        self.assertEqual([sum(gaps) - gap for gap in gaps], [7, -2, 9])
+
+
 class ResultsTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
