@@ -1,0 +1,96 @@
+{
+  "tasks": 168,
+  "ordered_ids_sha256": "753c4c8ac7208854b695eaf0cf908219592360ecc1171b6482fd009f1f0d669f",
+  "seeds": [
+    42,
+    43,
+    44
+  ],
+  "order": [
+    "sft",
+    "42-control",
+    "42-regularized",
+    "43-control",
+    "43-regularized",
+    "44-control",
+    "44-regularized"
+  ],
+  "adapters": {
+    "sft": {
+      "config": "1bff4a077c5d07c22f697590e8c3dac04d30500b02cf7ead2d47fab340a851a9",
+      "weights": "2c852c55a8e7646266827cea29f6022979d09b2d2b7bd63bc49ca3398f9d49cd"
+    },
+    "42-control": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "95288bc43ee5ffc15ee18359fed521e9c528bbc42948e62c8a7c1b6386d71ce2"
+    },
+    "42-regularized": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "d271b26138963b099b277ab03d50712f75cad40532d6912d20c6668a164dbb7f"
+    },
+    "43-control": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "b36500a5fea03458f8f1912f64bd3f528bbba7c17e3d99f4e55444d6342a5483"
+    },
+    "43-regularized": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "513a2254433ade57a4f88b44925250a576548012febf41045385d1435b79fd04"
+    },
+    "44-control": {
+      "config": "1bff4a077c5d07c22f697590e8c3dac04d30500b02cf7ead2d47fab340a851a9",
+      "weights": "48ed21c1b6661bada6f163a235811d5304490de4d8f5b9845452ab76134c289c"
+    },
+    "44-regularized": {
+      "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+      "weights": "a11ca8de88f01c2325ec2623cc42ba53d34ddbf6ba46e546526479d578fea015"
+    }
+  },
+  "search": {
+    "config": "443b9f8ff066bf0d8d664407f9ae653c0a1267ba449a2fc875b787953aaa666c",
+    "weights": "a4ef0f60922480835f98814584573fbb91047618450bbe38de83d5e13893f9a9"
+  },
+  "base": {
+    "chat_template.jinja": "273d8e0e683b885071fb17e08d71e5f2a5ddfb5309756181681de4f5a1822d80",
+    "config.json": "ed1c1723241f23f7f4e23430759cbd7dcfb4103cbdfe052bfe7626b57c2615b4",
+    "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
+    "model.safetensors-00001-of-00001.safetensors": "aa33250c4fc64891ddfaba3a314fd9542ea371843c387178b425fbcc5ed680b1",
+    "model.safetensors.index.json": "aca8afed9da75b0f050b408d270766fd77627f1af401e240f61c3b47d0db02f9",
+    "preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516",
+    "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "tokenizer_config.json": "49e2b6e395f959f077f1e992b338919c0d4a9732fc6e613995e06557f843500c",
+    "video_preprocessor_config.json": "7768af27c1fafa9cc9011c1dc20067e03f8915e03b63504550e11d5066986d13",
+    "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003"
+  },
+  "packages": {
+    "torch": "2.8.0+cu128",
+    "transformers": "5.16.1",
+    "peft": "0.22.0"
+  },
+  "greedy": true,
+  "device": "cuda",
+  "threads": 6,
+  "dtype": "bfloat16",
+  "context": 2048,
+  "max_steps": 8,
+  "code": {
+    "__init__.py": "7f59d77d0b02dc6731f21fd8f6392d41cbf44c64e7806f286ab9ccb5b52b0965",
+    "__main__.py": "95d4c44c26d3f903ce72918dc9062c238f500ef51cd13634f182216500f7675a",
+    "acceptance.py": "0908737d57d19c151a317014f837f05641d2fa2118775e5095e1eab42ed0d36d",
+    "core.py": "5a7088ca8b878672c3994af5e4692ce5a1df41cc3d18eaed92104954498d5b2d",
+    "experiment.py": "851114282a8d4cec072a96a251294de68d843c9bdba13b32d2c8d9e9299f1f19",
+    "inspection.py": "f0036998006b646d34e2a8939cee2a292f3eed0ab2a1d442be4c88efbb028f5e",
+    "kl_replication.py": "6c2537d35570a226f80d90945649e7543946438237883569986a76b490f01f92",
+    "kl_study.py": "1fc8da67be2276a66d9bfe84cf232c8a35a9f306987a8dcb46be81df46a0d399",
+    "menu.py": "573cf971ad010723b8e87bc03366469da49e0fa89400f523148bf7e7c48c07d1",
+    "menu_sft.py": "5ff8597d2a903896ed64a500dec6da1fe3c7e636e928b5430d3129c7e30d695a",
+    "policy.py": "eb912b3e5d5725ef8b9e11b7a3d9d5b622d143b23c5c21938fd46aa1976d33b8",
+    "prefix.py": "780daa70e5282d2218a6db0fcda1cf32d713c80f69ad35a1b689917f62d7cf67",
+    "report.py": "c1a1bed2cecc08cdabe0648597188f8a97dfab2e13a78826f34e221f26c2c99d",
+    "reserve.py": "461bcc8f1a9f015c04fdf3da3c46e9029d6ff4ba738bf91c38c9bdaac97f44fa",
+    "sft_pilot.py": "ebff11ae06e52a820b4115ff23ef98c5cbfdc3bc3cf63b5bd2b027f29e76282a",
+    "shopping.py": "1aa20c7f81b9aab20f4b4822c15c3a85696095afaa51ceaab864020c3b4e934c",
+    "stability.py": "31271e920d32c4b67e4053d9cab9c9c171d0925d3c8d6ebb83df6562a704a130",
+    "study.py": "1427b2f99ea22ad53d48381060435d8c2eb2a3acaf7a24efd88157482a400001",
+    "supplement.py": "2517d10bc1a4a6934404f1480016f5163b48a1033515422bb127023e628e4193"
+  }
+}
