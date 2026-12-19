@@ -11,6 +11,34 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
 class CloudResultsTests(unittest.TestCase):
+    def test_learning_rate_results_reconcile_with_each_seed(self):
+        prior = read(DOCS / "cloud-scale.json")
+        current = read(DOCS / "lr-results.json")
+        audit = read(DOCS / "lr-comparison.json")
+        self.assertEqual(current["settings"], dict(prior["settings"], lr=1e-5))
+        self.assertEqual(current["sft"], prior["sft"])
+        self.assertEqual(audit["tasks"], current["validation_tasks"])
+        rows = zip(prior["runs"], current["runs"], audit["runs"], strict=True)
+        for i, (before, after, check) in enumerate(rows):
+            self.assertEqual(before["seed"], after["seed"])
+            self.assertEqual(after["seed"], check["seed"])
+            counts = check["terminals"]
+            self.assertEqual(sum(sum(c.values()) for c in counts.values()), 1702)
+            for arm, row in after["arms"].items():
+                self.assertEqual(sum(counts[f"{arm}/train"].values()), row["rollouts"])
+                validation = counts[f"{arm}/validation"]
+                self.assertEqual(sum(validation.values()), audit["tasks"])
+                self.assertEqual(validation["gold_purchase"], row["successes"])
+                paired = audit["lower_vs_prior"][arm]
+                self.assertEqual(
+                    row["successes"] - before["arms"][arm]["successes"],
+                    paired["wins"][i] - paired["losses"][i],
+                )
+                self.assertEqual(
+                    sum(check["after_prior_early_abstention"][arm].values()),
+                    check["prior_validation_scores"][arm]["-0.35"],
+                )
+
     def test_cloud_budget_and_paired_validation(self):
         study = read(DOCS / "cloud-scale.json")
         audit = read(DOCS / "cloud-scale-audit.json")

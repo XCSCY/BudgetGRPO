@@ -10,12 +10,16 @@ How many times should a shopping agent try each task? BudgetGRPO selects tasks f
 
 | Experiment | Independent | Stratified | Difference |
 |---|---:|---:|---:|
-| Six blocks · informative groups | 334/432 | 366/432 | +32 |
-| Six blocks · training time | 4,428 s | 4,861 s | +9.8% |
-| Six blocks · 50 reused validation tasks | 50.67% | 55.33% | +4.67 pp |
+| Six blocks · 5e-5 informative groups | 334/432 | 366/432 | +32 |
+| Six blocks · 5e-5 training time | 4,428 s | 4,861 s | +9.8% |
+| Six blocks · 5e-5 validation success | 50.67% | 55.33% | +4.67 pp |
+| Six blocks · 1e-5 informative groups | 345/432 | 364/432 | +19 |
+| Six blocks · 1e-5 validation success | 54.00% | 54.00% | 0 pp |
 | Earlier last-block study · 200 held-out tasks | 57.67% | 57.67% | 0 pp |
 
-**Six-block LoRA validation.** Qwen3.5-2B used 1,728 training rollouts per arm on one RTX 4090. Both arms produced about 271 informative groups per hour. Stratification gained 1.33 percentage points over the 54.00% SFT baseline, with a task-paired 95% interval of −5.33 to +8.00 points.
+**Lower learning rate.** Independent sampling recovered from 18/50 to 27/50 on seed 43. Of 19 likely early stops at the higher rate, five became correct purchases and five became wrong purchases. Both arms averaged 54%, matching the starting policy on the same 50 validation tasks. [Study](docs/lr-study.md) · [Paired results](docs/lr-comparison.json)
+
+**Six-block LoRA validation at 5e-5.** Qwen3.5-2B used 1,728 training rollouts per arm on one RTX 4090. Both arms produced about 271 informative groups per hour. Stratification gained 1.33 percentage points over the 54.00% SFT baseline, with a task-paired 95% interval of −5.33 to +8.00 points.
 
 | Successes out of 50 | Seed 42 | Seed 43 | Seed 44 |
 |---|---:|---:|---:|

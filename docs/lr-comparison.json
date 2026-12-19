@@ -1,0 +1,297 @@
+{
+  "tasks": 50,
+  "runs": [
+    {
+      "seed": 42,
+      "prior_validation_scores": {
+        "budgetgrpo": {
+          "-0.35": 4,
+          "-0.85": 6
+        },
+        "stratified": {
+          "-0.35": 4,
+          "-0.85": 6
+        }
+      },
+      "terminals": {
+        "sft/warmup": {
+          "partial_alternative_purchase": 106,
+          "gold_purchase": 127,
+          "wrong_purchase": 91,
+          "early_abstain": 60,
+          "invalid": 15,
+          "valid_alternative_purchase": 1
+        },
+        "sft/validation": {
+          "gold_purchase": 27,
+          "partial_alternative_purchase": 14,
+          "wrong_purchase": 6,
+          "early_abstain": 3
+        },
+        "budgetgrpo/train": {
+          "wrong_purchase": 124,
+          "gold_purchase": 147,
+          "early_abstain": 114,
+          "partial_alternative_purchase": 187,
+          "invalid": 4
+        },
+        "budgetgrpo/validation": {
+          "gold_purchase": 28,
+          "partial_alternative_purchase": 14,
+          "wrong_purchase": 6,
+          "early_abstain": 2
+        },
+        "stratified/train": {
+          "wrong_purchase": 128,
+          "early_abstain": 105,
+          "gold_purchase": 141,
+          "partial_alternative_purchase": 194,
+          "invalid": 7,
+          "valid_alternative_purchase": 1
+        },
+        "stratified/validation": {
+          "gold_purchase": 27,
+          "partial_alternative_purchase": 14,
+          "wrong_purchase": 6,
+          "early_abstain": 3
+        }
+      },
+      "after_prior_early_abstention": {
+        "budgetgrpo": {
+          "early_abstain": 2,
+          "partial_alternative_purchase": 1,
+          "gold_purchase": 1
+        },
+        "stratified": {
+          "early_abstain": 3,
+          "partial_alternative_purchase": 1
+        }
+      }
+    },
+    {
+      "seed": 43,
+      "prior_validation_scores": {
+        "budgetgrpo": {
+          "-0.35": 19,
+          "-0.85": 1
+        },
+        "stratified": {
+          "-0.35": 6,
+          "-0.85": 6
+        }
+      },
+      "terminals": {
+        "sft/warmup": {
+          "gold_purchase": 130,
+          "early_abstain": 80,
+          "partial_alternative_purchase": 94,
+          "wrong_purchase": 89,
+          "invalid": 7
+        },
+        "sft/validation": {
+          "gold_purchase": 27,
+          "partial_alternative_purchase": 14,
+          "wrong_purchase": 6,
+          "early_abstain": 3
+        },
+        "budgetgrpo/train": {
+          "gold_purchase": 132,
+          "early_abstain": 133,
+          "wrong_purchase": 166,
+          "partial_alternative_purchase": 140,
+          "invalid": 5
+        },
+        "budgetgrpo/validation": {
+          "gold_purchase": 27,
+          "partial_alternative_purchase": 12,
+          "wrong_purchase": 6,
+          "early_abstain": 5
+        },
+        "stratified/train": {
+          "gold_purchase": 153,
+          "early_abstain": 137,
+          "partial_alternative_purchase": 124,
+          "wrong_purchase": 159,
+          "valid_alternative_purchase": 1,
+          "invalid": 2
+        },
+        "stratified/validation": {
+          "gold_purchase": 28,
+          "partial_alternative_purchase": 14,
+          "wrong_purchase": 6,
+          "early_abstain": 2
+        }
+      },
+      "after_prior_early_abstention": {
+        "budgetgrpo": {
+          "gold_purchase": 5,
+          "partial_alternative_purchase": 4,
+          "wrong_purchase": 5,
+          "early_abstain": 5
+        },
+        "stratified": {
+          "early_abstain": 2,
+          "partial_alternative_purchase": 3,
+          "gold_purchase": 1
+        }
+      }
+    },
+    {
+      "seed": 44,
+      "prior_validation_scores": {
+        "budgetgrpo": {
+          "-0.35": 2,
+          "-0.85": 6
+        },
+        "stratified": {
+          "-0.35": 3,
+          "-0.85": 7
+        }
+      },
+      "terminals": {
+        "sft/warmup": {
+          "partial_alternative_purchase": 112,
+          "valid_alternative_purchase": 1,
+          "gold_purchase": 148,
+          "early_abstain": 72,
+          "wrong_purchase": 61,
+          "invalid": 6
+        },
+        "sft/validation": {
+          "gold_purchase": 27,
+          "partial_alternative_purchase": 14,
+          "wrong_purchase": 6,
+          "early_abstain": 3
+        },
+        "budgetgrpo/train": {
+          "partial_alternative_purchase": 221,
+          "early_abstain": 113,
+          "wrong_purchase": 88,
+          "gold_purchase": 149,
+          "invalid": 4,
+          "valid_alternative_purchase": 1
+        },
+        "budgetgrpo/validation": {
+          "gold_purchase": 26,
+          "partial_alternative_purchase": 15,
+          "wrong_purchase": 6,
+          "early_abstain": 3
+        },
+        "stratified/train": {
+          "partial_alternative_purchase": 229,
+          "gold_purchase": 153,
+          "early_abstain": 103,
+          "wrong_purchase": 85,
+          "invalid": 4,
+          "valid_alternative_purchase": 1,
+          "repeat_loop": 1
+        },
+        "stratified/validation": {
+          "gold_purchase": 26,
+          "partial_alternative_purchase": 15,
+          "wrong_purchase": 6,
+          "early_abstain": 3
+        }
+      },
+      "after_prior_early_abstention": {
+        "budgetgrpo": {
+          "early_abstain": 2
+        },
+        "stratified": {
+          "early_abstain": 1,
+          "gold_purchase": 1,
+          "partial_alternative_purchase": 1
+        }
+      }
+    }
+  ],
+  "lower_vs_prior": {
+    "budgetgrpo": {
+      "delta": 0.03333333333333333,
+      "task_bootstrap_ci95": [
+        -0.026666666666666665,
+        0.09333333333333332
+      ],
+      "wins": [
+        1,
+        12,
+        0
+      ],
+      "losses": [
+        2,
+        3,
+        3
+      ]
+    },
+    "stratified": {
+      "delta": -0.013333333333333332,
+      "task_bootstrap_ci95": [
+        -0.08,
+        0.04666666666666666
+      ],
+      "wins": [
+        0,
+        4,
+        3
+      ],
+      "losses": [
+        2,
+        3,
+        4
+      ]
+    }
+  },
+  "lower_vs_sft": {
+    "budgetgrpo": {
+      "delta": 0.0,
+      "task_bootstrap_ci95": [
+        -0.026666666666666665,
+        0.026666666666666665
+      ],
+      "wins": [
+        1,
+        1,
+        0
+      ],
+      "losses": [
+        0,
+        1,
+        1
+      ]
+    },
+    "stratified": {
+      "delta": 0.0,
+      "task_bootstrap_ci95": [
+        -0.02,
+        0.02
+      ],
+      "wins": [
+        0,
+        1,
+        0
+      ],
+      "losses": [
+        0,
+        0,
+        1
+      ]
+    }
+  },
+  "stratified_vs_independent": {
+    "delta": 0.0,
+    "task_bootstrap_ci95": [
+      -0.02,
+      0.02
+    ],
+    "wins": [
+      0,
+      2,
+      0
+    ],
+    "losses": [
+      1,
+      1,
+      0
+    ]
+  }
+}
