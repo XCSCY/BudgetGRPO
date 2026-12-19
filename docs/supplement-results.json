@@ -1,0 +1,146 @@
+{
+  "tasks": 168,
+  "interactions": 1176,
+  "terminals": {
+    "sft": {
+      "partial_alternative_purchase": 29,
+      "gold_purchase": 126,
+      "wrong_purchase": 11,
+      "early_abstain": 2
+    },
+    "42-control": {
+      "partial_alternative_purchase": 26,
+      "gold_purchase": 127,
+      "early_abstain": 6,
+      "wrong_purchase": 9
+    },
+    "42-regularized": {
+      "partial_alternative_purchase": 25,
+      "gold_purchase": 125,
+      "early_abstain": 9,
+      "wrong_purchase": 9
+    },
+    "43-control": {
+      "gold_purchase": 107,
+      "partial_alternative_purchase": 23,
+      "early_abstain": 27,
+      "wrong_purchase": 10,
+      "invalid": 1
+    },
+    "43-regularized": {
+      "gold_purchase": 130,
+      "partial_alternative_purchase": 21,
+      "early_abstain": 9,
+      "wrong_purchase": 8
+    },
+    "44-control": {
+      "gold_purchase": 131,
+      "partial_alternative_purchase": 26,
+      "wrong_purchase": 11
+    },
+    "44-regularized": {
+      "gold_purchase": 127,
+      "partial_alternative_purchase": 29,
+      "wrong_purchase": 12
+    }
+  },
+  "paired": [
+    {
+      "seed": 42,
+      "tasks": 168,
+      "wins": 4,
+      "losses": 6,
+      "delta": -0.011904761904761904,
+      "delta_ci95": [
+        -0.05357142857142857,
+        0.023809523809523808
+      ],
+      "mcnemar_p": 0.75390625,
+      "successes": 125,
+      "valid": 168,
+      "mean_valid_reward": 0.6785201083638583
+    },
+    {
+      "seed": 43,
+      "tasks": 168,
+      "wins": 28,
+      "losses": 5,
+      "delta": 0.13690476190476192,
+      "delta_ci95": [
+        0.07738095238095238,
+        0.19642857142857142
+      ],
+      "mcnemar_p": 6.618769839406013e-05,
+      "successes": 130,
+      "valid": 168,
+      "mean_valid_reward": 0.7194288003663003
+    },
+    {
+      "seed": 44,
+      "tasks": 168,
+      "wins": 1,
+      "losses": 5,
+      "delta": -0.023809523809523808,
+      "delta_ci95": [
+        -0.05357142857142857,
+        0.0
+      ],
+      "mcnemar_p": 0.21875,
+      "successes": 127,
+      "valid": 168,
+      "mean_valid_reward": 0.6994439674908425
+    }
+  ],
+  "regularized_vs_control": {
+    "delta": 0.03373015873015873,
+    "task_bootstrap_ci95": [
+      0.00992063492063492,
+      0.057539682539682536
+    ],
+    "wins": [
+      4,
+      28,
+      1
+    ],
+    "losses": [
+      6,
+      5,
+      5
+    ]
+  },
+  "regularized_vs_sft": {
+    "delta": 0.007936507936507936,
+    "task_bootstrap_ci95": [
+      -0.023809523809523808,
+      0.041666666666666664
+    ],
+    "wins": [
+      6,
+      11,
+      5
+    ],
+    "losses": [
+      7,
+      7,
+      4
+    ]
+  },
+  "control_vs_sft": {
+    "delta": -0.025793650793650792,
+    "task_bootstrap_ci95": [
+      -0.06349206349206349,
+      0.011904761904761904
+    ],
+    "wins": [
+      6,
+      10,
+      8
+    ],
+    "losses": [
+      5,
+      29,
+      3
+    ]
+  },
+  "manifest_sha256": "08411686492f45f107ee74581eaf9c5686d38281c410e87eaea5cc2216b8dd31"
+}

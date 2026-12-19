@@ -33,6 +33,8 @@ The independent arm regressed on seed 43. Excluding that seed reverses the compa
 
 ## Implementation
 
+On [168 supplementary tasks](docs/supplement.md), stratified sampling with KL scored 75.79%, compared with 72.42% without KL and 75.00% for SFT. Seed 43 gained 23 successes while seeds 42 and 44 lost two and four. The task-paired 95% interval against SFT was −2.38 to +4.17 percentage points. These tasks were selected for successful teacher demonstrations and are reported separately from the original held-out study.
+
 The [exploratory KL study](docs/decision-study.md) found five additional stratified successes on seed 43. In the [replication](docs/kl-replication.md), seed 42 tied and seed 44 gained two successes. Across these two seeds, stratified success rose from 54% to 56% with a paired 95% interval of −2 to +6 percentage points. Training time increased by 9.6%. KL remains off by default.
 
 The [scheduler](budgetgrpo/core.py) commits to a budget before rollout. The [PyTorch update](budgetgrpo/policy.py) weights tasks equally and scores generated actions. The [shopping integration](budgetgrpo/shopping.py) checks split identities, and the [paired analysis](budgetgrpo/study.py) resamples whole tasks.

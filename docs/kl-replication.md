@@ -1,6 +1,6 @@
 # KL 约束能否在其他种子上复现？
 
-**种子 42 持平，种子 44 多成功 2 题。** 在相同的 50 道验证题上，分层采样加入 KL 后，两种子平均成功率从 54% 到 56%，按题配对的 95% 区间为 −2 至 +6 个百分点。未达到[事先约定](https://github.com/XCSCY/BudgetGRPO/blob/9ac8e3eebd4bb1ea96506beb59b3d791dde11893/docs/kl-replication.md)的两个种子均提升的标准。保留默认系数 0，继续封存 168 道候选题。
+**种子 42 持平，种子 44 多成功 2 题。** 在相同的 50 道验证题上，分层采样加入 KL 后，两种子平均成功率从 54% 到 56%，按题配对的 95% 区间为 −2 至 +6 个百分点。未达到[事先约定](https://github.com/XCSCY/BudgetGRPO/blob/9ac8e3eebd4bb1ea96506beb59b3d791dde11893/docs/kl-replication.md)的两个种子均提升的标准。保留默认系数 0。后续冻结模型后进行的 [168 题补充评测](supplement.md)单独报告。
 
 ## 逐种子结果
 

@@ -1,5 +1,8 @@
+import hashlib
 import unittest
+from pathlib import Path
 
+from budgetgrpo.report import read
 from budgetgrpo.supplement import KEYS, fingerprint, summarize
 
 
@@ -15,6 +18,38 @@ def row(task, success=False, valid=True):
 
 
 class SupplementTests(unittest.TestCase):
+    def test_published_metrics_are_bound_to_the_frozen_task_and_model_order(self):
+        docs = Path(__file__).resolve().parents[1] / "docs"
+        manifest = docs / "supplement-lock.json"
+        lock = read(manifest)
+        report = read(docs / "supplement-results.json")
+        raw = manifest.read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(report["manifest_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(
+            lock["ordered_ids_sha256"], read(docs / "reserve.json")["ordered_ids_sha256"]
+        )
+        self.assertEqual(list(KEYS), lock["order"])
+        self.assertEqual(set(lock["adapters"]), set(report["terminals"]))
+        self.assertEqual(report["interactions"], len(KEYS) * lock["tasks"])
+        counts = report["terminals"]
+        for outcomes in counts.values():
+            self.assertEqual(sum(outcomes.values()), lock["tasks"])
+        self.assertEqual(lock["seeds"], [row["seed"] for row in report["paired"]])
+        for metric, before, after in (
+            ("regularized_vs_control", "control", "regularized"),
+            ("control_vs_sft", "sft", "control"),
+            ("regularized_vs_sft", "sft", "regularized"),
+        ):
+            result = report[metric]
+            total = 0
+            for i, seed in enumerate(lock["seeds"]):
+                left = counts["sft" if before == "sft" else f"{seed}-{before}"]
+                right = counts[f"{seed}-{after}"]
+                gap = right["gold_purchase"] - left["gold_purchase"]
+                self.assertEqual(gap, result["wins"][i] - result["losses"][i])
+                total += gap
+            self.assertAlmostEqual(result["delta"], total / (lock["tasks"] * len(lock["seeds"])))
+
     def test_full_order_fingerprint(self):
         ids = list(range(168))
         self.assertNotEqual(fingerprint(ids), fingerprint(ids[::-1]))

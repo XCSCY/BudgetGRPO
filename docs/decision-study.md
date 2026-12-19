@@ -96,4 +96,4 @@ python -m budgetgrpo.kl_study --control outputs/kl-0 --regularized outputs/kl-0.
 
 复现[菜单微调](menu-sft.md)时的抽样顺序，从上游 SFT 验证集中排除已抽取的 32 题，保留剩余 168 题的原始顺序。核验其 ID 与 SFT 训练、GRPO 训练、GRPO 验证和 Final-200 Clean 均无重叠。同时核对 SFT 范围内去空白、统一大小写后的需求文本。相似指令、相同商品和预训练重叠仍有可能。
 
-运行 `python -m budgetgrpo.reserve --upstream "$UPSTREAM"` 可复算[清单摘要](reserve.json)。这一步只做数据检查，不调用模型。暂不使用这批题做选模或调参。未来评测须先冻结模型和比较方案，模拟器只接收任务 ID。上游 SFT 样本经过教师成功轨迹筛选，存在选择偏差，需单独报告，不能替代 Final-200 Clean。
+运行 `python -m budgetgrpo.reserve --upstream "$UPSTREAM"` 可复算[清单摘要](reserve.json)。这一步只做数据检查，不调用模型。冻结模型和比较方案后，已完成[补充评测](supplement.md)。上游 SFT 样本经过教师成功轨迹筛选，存在选择偏差，不能替代 Final-200 Clean。
