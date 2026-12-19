@@ -23,9 +23,19 @@ from budgetgrpo.report import (
     summarize,
     warmup_bounds,
 )
+from budgetgrpo.shopping import terminal_labels
 
 
 class ExperimentTests(unittest.TestCase):
+    def test_terminal_labels_use_explicit_fields_only(self):
+        detail = dict(reward_type="early_abstain", termination_reason="stop", page="private")
+        labels = terminal_labels({"terminal_result": {"reward_detail": detail}})
+        self.assertEqual(labels, dict(reward_type="early_abstain", termination_reason="stop"))
+        self.assertEqual(
+            terminal_labels({"terminal_result": None}),
+            dict(reward_type=None, termination_reason=None),
+        )
+
     def test_strata_cover_each_decision_and_are_reproducible(self):
         for n in (2, 4, 6, 8):
             draws = stratified_draws(42, 17, 4, n, 8)

@@ -209,6 +209,7 @@ def run(args):
             original,
             restore,
             search_model,
+            record_terminals=args.record_terminals,
         )
 
 
@@ -224,6 +225,8 @@ def run_seed(
     original,
     restore,
     search_model=None,
+    *,
+    record_terminals=False,
 ):
     import torch
 
@@ -234,6 +237,8 @@ def run_seed(
     pool = settings["train_pool"]
     queries = {}
     search_count = 0
+    terminals = []
+    mode = "sft"
 
     def rollout(phase, task, attempt, draws=None):
         nonlocal search_count
@@ -250,7 +255,14 @@ def run_seed(
             search_model=search_model,
             draws=draws,
         )
-        result = collect(task, policy, env_url, settings["max_steps"])
+        terminal = {} if record_terminals else None
+        result = collect(task, policy, env_url, settings["max_steps"], terminal=terminal)
+        if terminal is not None:
+            terminals.append(
+                dict(
+                    arm=mode, phase=phase, task=task, attempt=attempt, **terminal, **asdict(result)
+                )
+            )
         if search_model is not None:
             if not policy.query or queries.setdefault(task, policy.query) != policy.query:
                 raise RuntimeError("Frozen search changed or omitted a query")
@@ -338,6 +350,8 @@ def run_seed(
             },
         )
         save(out / "summary.json", summary)
+        if record_terminals:
+            save(out / "terminals.json", terminals)
         print(mode, summary[mode], flush=True)
     if search_model is not None:
         save(out / "search.json", dict(queries=search_count, tasks=len(queries)))
@@ -350,6 +364,9 @@ def main():
     parser.add_argument("--env-url", default="http://127.0.0.1:5700")
     parser.add_argument("--device", choices=("cuda", "cpu"), default="cuda")
     parser.add_argument("--lr", type=float, default=1e-6)
+    parser.add_argument(
+        "--record-terminals", action="store_true", help="Save private outcome labels"
+    )
     parser.add_argument(
         "--stratified-study",
         action="store_true",

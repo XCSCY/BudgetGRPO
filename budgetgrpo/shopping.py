@@ -67,7 +67,13 @@ def evaluate_file(path, ids):
     return values, len(values) - len(observed)
 
 
-def collect(task, client, base_url, max_steps, **options):
+def terminal_labels(row):
+    # Scores alone can be ambiguous. Keep the original labels without page content.
+    detail = (row.get("terminal_result") or {}).get("reward_detail") or {}
+    return {key: detail.get(key) for key in ("reward_type", "termination_reason")}
+
+
+def collect(task, client, base_url, max_steps, *, terminal=None, **options):
     from shopping_grpo.evaluation.rollout import collect_for_task
 
     row = collect_for_task(
@@ -76,4 +82,6 @@ def collect(task, client, base_url, max_steps, **options):
     if row.get("error") or row.get("release_error"):
         error = row.get("error") or row["release_error"]
         raise RuntimeError(f"Rollout failed on task {task}: {error['type']} {error['message']}")
+    if terminal is not None:
+        terminal.update(terminal_labels(row))
     return outcome(row, client.generated_tokens)
