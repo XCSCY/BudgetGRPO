@@ -1,5 +1,7 @@
 # 购物决策中的过早放弃与 KL 对照
 
+后续[复现实验](kl-replication.md)中，种子 42 持平、44 多成功 2 题。下文记录最初选择种子 43 进行诊断的过程。
+
 **在种子 43 的 50 道验证题上，加入 KL 后，分层采样多成功 5 题，独立采样的成功总数持平。** 分层采样新增的成功里，只有 1 题原先是过早放弃。这个种子是根据历史退步选出的，结果仅用于诊断。[逐项汇总](kl-results.json) · [训练前的方案](https://github.com/XCSCY/BudgetGRPO/blob/eb5ac4c96394122bf9bec8eed877836674e77c79/docs/decision-study.md)
 
 ## KL 对照结果

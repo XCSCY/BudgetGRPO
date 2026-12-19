@@ -13,6 +13,40 @@ DOCS = Path(__file__).resolve().parents[1] / "docs"
 
 
 class CloudResultsTests(unittest.TestCase):
+    def test_kl_replication_uses_distinct_seed_sets_and_matched_denominators(self):
+        study = read(DOCS / "kl-replication.json")
+        by_seed = {run["seed"]: run for run in study["runs"]}
+        self.assertEqual(len(study["runs"]), 3)
+        self.assertEqual(
+            by_seed[43]["paired"], read(DOCS / "kl-results.json")["regularized_vs_control"]
+        )
+        tasks = study["tasks"]
+        for section, seeds in (("replication", [42, 44]), ("all_seeds", [42, 43, 44])):
+            self.assertEqual(study[section]["seeds"], seeds)
+            for arm, metrics in study[section]["arms"].items():
+                for compare, result in metrics.items():
+                    wins, losses = [], []
+                    for seed in seeds:
+                        row = by_seed[seed]
+                        after = row["regularized"][arm]
+                        if compare == "vs_control":
+                            before = row["control"][arm]["terminals"]
+                            paired = row["paired"][arm]
+                        else:
+                            before = study["sft"]
+                            paired = after["validation"]
+                        self.assertEqual(sum(before.values()), tasks)
+                        self.assertEqual(sum(after["terminals"].values()), tasks)
+                        wins.append(paired["wins"])
+                        losses.append(paired["losses"])
+                        self.assertEqual(
+                            after["terminals"]["gold_purchase"] - before["gold_purchase"],
+                            wins[-1] - losses[-1],
+                        )
+                    self.assertEqual((wins, losses), (result["wins"], result["losses"]))
+                    delta = (sum(wins) - sum(losses)) / (len(seeds) * tasks)
+                    self.assertAlmostEqual(result["delta"], delta)
+
     def test_kl_transitions_reconcile_with_both_models_and_paired_scores(self):
         study = read(DOCS / "kl-results.json")
         control, regularized = (study["runs"][name] for name in ("control", "regularized"))

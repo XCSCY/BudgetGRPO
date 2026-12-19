@@ -33,7 +33,7 @@ The independent arm regressed on seed 43. Excluding that seed reverses the compa
 
 ## Implementation
 
-The [decision study](docs/decision-study.md) tracks why outcomes changed. Adding an exact menu KL penalty on seed 43 raised stratified validation successes from 24/50 to 29/50. Independent sampling stayed at 19/50. SFT scored 27/50. We selected this seed after a regression, so the result needs replication. [Paired counts and transitions](docs/kl-results.json)
+The [exploratory KL study](docs/decision-study.md) found five additional stratified successes on seed 43. In the [replication](docs/kl-replication.md), seed 42 tied and seed 44 gained two successes. Across these two seeds, stratified success rose from 54% to 56% with a paired 95% interval of −2 to +6 percentage points. Training time increased by 9.6%. KL remains off by default.
 
 The [scheduler](budgetgrpo/core.py) commits to a budget before rollout. The [PyTorch update](budgetgrpo/policy.py) weights tasks equally and scores generated actions. The [shopping integration](budgetgrpo/shopping.py) checks split identities, and the [paired analysis](budgetgrpo/study.py) resamples whole tasks.
 
