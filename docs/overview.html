@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BudgetGRPO | 购物智能体的采样预算与策略评估</title>
+<style>
+*{box-sizing:border-box}
+:root{--ink:#122f36;--green:#006c5c;--sea:#088875;--orange:#b84924;--rule:#d9e3df;--muted:#51696b;--pale:#edf5f1}
+body{margin:0;background:#e9eeec;color:var(--ink);font:15px/1.62 "Segoe UI","Microsoft YaHei",sans-serif;font-variant-numeric:tabular-nums}
+main{max-width:1030px;margin:24px auto;background:white;box-shadow:0 8px 30px #15392c0a}
+header,.flex,.filters,nav,footer,.controls{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header,footer{font-size:13px;color:var(--muted);padding:15px 4.6%}
+header b{font:700 12px/1.4 Consolas,monospace;letter-spacing:1.7px;color:var(--green)}
+a{color:var(--green);text-underline-offset:4px;text-decoration-thickness:1px}
+button{color:inherit;background:transparent;cursor:pointer;border:0;font:inherit;white-space:nowrap}
+button:focus-visible,a:focus-visible{outline:3px solid #df8726;outline-offset:2px}
+button:hover{background:#eef4f2}
+.hero{background:#10363b;color:#fff;display:grid;grid-template-columns:1fr 26%;gap:4%;align-items:center;padding:28px 4.6% 30px}
+h1,h2,h3,p,figure{margin:0}
+h1{font:700 49px/1.1 "Segoe UI",Arial,sans-serif;letter-spacing:-2.1px}
+h1 span{color:#89e3c4}
+.hero h2{font-size:23px;margin:8px 0;font-weight:600}
+.hero p{color:#cfe3df;font-size:14px;line-height:1.8}
+.tech{font:13px/1.6 Consolas,monospace;color:#91e4ca;margin-top:14px;word-spacing:2px}
+figure{padding-left:18px;border-left:1px solid #ffffff38}
+figcaption{font-size:12px;color:#d6e9e4;display:flex;justify-content:space-between}
+#budget{display:flex;align-items:end;gap:6%;height:103px;border-bottom:1px solid #779190;padding:0 2px 8px;margin-bottom:7px}
+.col{flex:1;text-align:center;font:600 13px Consolas;color:#d6e9e4}
+.col i{display:block;height:8px;margin-top:4px;border-radius:2px;background:#7edbc1}
+.col i:nth-last-child(-n+2){background:#f2c385}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:3%;padding:22px 4.6% 24px}
+.steps h3{font-size:16px;line-height:1.5;margin-bottom:6px}
+.num{font:700 13px Consolas;color:var(--green);margin-right:10px}
+.steps p,.note,.evidence p{font-size:14px;color:var(--muted)}
+.study,.evidence{margin:0 4.6%}
+nav{justify-content:flex-start;gap:18px;border-block:1px solid var(--rule)}
+nav button{padding:12px 3px 10px;font-size:14px;border-bottom:3px solid transparent;color:var(--muted)}
+nav button[aria-pressed=true]{border-color:var(--sea);color:var(--green);font-weight:700}
+.filters{margin:21px 0 4px}
+.filters h2,.evidence h2{font-size:21px;letter-spacing:-.3px}
+.controls{font-size:13px;gap:0;background:var(--pale);padding:3px;border-radius:6px}
+.controls button{padding:4px 12px;border-radius:4px}
+.controls button[aria-pressed=true]{color:white;background:var(--green)}
+[hidden]{display:none!important}
+.metrics{display:grid;grid-template-columns:1fr 1fr 1.25fr;margin:18px 0 12px;background:var(--pale);padding:15px 0}
+.metrics>div{padding:0 9%;border-right:1px solid #cbded8}
+.metrics>div:last-child{border:0}
+.metrics small{display:block;font-size:13px;color:var(--muted)}
+.metrics strong{display:block;font:700 34px/1.35 "Segoe UI",sans-serif;letter-spacing:-1px}
+.metrics strong em{font-size:14px;letter-spacing:0;margin-left:6px;font-style:normal}
+.positive{color:var(--green)}
+.negative{color:var(--orange)}
+table{width:100%;border-collapse:collapse;font-size:15px;text-align:right;white-space:nowrap;table-layout:fixed}
+td,th{padding:9px 4px;border-bottom:1px solid var(--rule)}
+thead{color:var(--muted);font-size:13px}
+thead th{font-weight:500}
+th:first-child{width:9%;text-align:left}
+th:last-child{width:43%}
+.pair{width:19%}
+.diff{display:flex;align-items:center;gap:9px}
+.track{position:relative;flex:1;height:20px;background:linear-gradient(90deg,transparent 49.7%,#8baba5 49.7% 50.3%,transparent 50.3%)}
+.bar{position:absolute;height:10px;top:5px;background:var(--sea);border-radius:2px}
+.bar.minus{background:#cd613a}
+.diff b{width:36px;font-size:15px}
+.takeaway{margin:16px 0 11px;font-size:15px;line-height:1.75;border-left:3px solid var(--sea);padding-left:13px}
+.more{font-size:13px;align-items:baseline}
+.more a{white-space:nowrap}
+.evidence{border-top:1px solid var(--rule);margin-top:22px;padding:20px 0;display:grid;grid-template-columns:1fr 1fr;gap:5%}
+.evidence h3{font-size:15px;margin-bottom:4px}
+.evidence b{color:var(--green)}
+footer{border-top:1px solid var(--rule);background:#f6f8f7}
+footer span{display:flex;gap:15px}
+.print{display:none}
+@media screen and (max-width:760px){
+ main{margin:0}.hero{grid-template-columns:1fr}.hero h2{font-size:19px}h1{font-size:40px}figure{display:none}
+ header b{font-size:10px;letter-spacing:.7px}.tech{font-size:12px}
+ .steps,.evidence{grid-template-columns:1fr;gap:14px}
+ nav{display:grid;grid-template-columns:1fr 1fr;gap:2px}
+ nav button{font-size:13px;padding:9px 1px}
+ .filters,.more,footer{align-items:flex-start;flex-direction:column;gap:7px}
+ .filters h2{font-size:19px}
+ .metrics{grid-template-columns:1fr 1fr;padding:12px 0}
+ .metrics>div:nth-child(2){border:0}
+ .metrics>div:last-child{grid-column:1/-1;padding:10px 4.5% 0;margin-top:9px;border-top:1px solid #cbded8}
+ .metrics strong{font-size:26px}.metrics small,.note,thead{font-size:12px}
+ th:first-child{width:10%}th:last-child{width:32%}.pair{width:23%}
+ td,th{padding:8px 0}td,th,.diff b{font-size:12px}.diff{gap:3px}.diff b{width:25px}
+ .takeaway{font-size:14px}
+}
+@page{size:A4;margin:0}
+@media print{
+ *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+ body{background:white}main{margin:0;box-shadow:none;display:flex;flex-direction:column;min-height:296mm}
+ header,footer{padding-block:13px}nav,.controls{display:none}
+ .print{display:inline}
+ .study{border-top:2px solid var(--ink)}.steps{padding-block:20px}
+ .hero h2{font-size:21px}.hero{padding-block:22px}
+ .filters{margin-top:15px}.metrics{margin-block:13px 8px}
+ td,th{padding-block:8px}
+ .metrics strong{font-size:29px}.metrics small{font-size:12px}
+ .evidence{padding-block:15px;margin-top:16px}
+ footer{margin-top:auto}
+}
+</style>
+</head>
+<body>
+<main>
+<header><b>REINFORCEMENT LEARNING &nbsp;/&nbsp; SHOPPING AGENT</b><a href="https://github.com/XCSCY/BudgetGRPO">github.com/XCSCY/BudgetGRPO</a></header>
+<div class="hero">
+ <div><h1>Budget<span>GRPO</span></h1>
+ <h2>固定训练预算下，购物智能体该怎样分配尝试次数？</h2>
+ <p>同一道题的奖励完全相同时，GRPO 无法从组内比较中学习。项目根据历史反馈分配轨迹，分别检验训练信号和最终购买成功率。</p>
+ <div class="tech">Python · PyTorch · Qwen3.5-2B · LoRA · RTX 4090</div></div>
+ <figure aria-label="单轮示例，六题各分配 4、2、6、4、4、4 条轨迹。金色为初始分配，绿色为追加。"><div id="budget" aria-hidden="true"></div><figcaption><span>单轮示例</span><b>6 题 / 24 条轨迹</b></figcaption></figure>
+</div>
+<section class="steps" aria-label="方法">
+ <div><h3><span class="num">01</span>按边际收益分配</h3><p>结合奖励分布和生成长度选题。每题先给 2 条轨迹，再成对追加。单题上限 8 条，每轮总量固定。</p></div>
+ <div><h3><span class="num">02</span>减少重复决策</h3><p>冻结搜索策略，把每步的采样区间等分后随机分给同组轨迹。按任务等权更新，避免多采样的题主导梯度。</p></div>
+ <div><h3><span class="num">03</span>逐题对照</h3><p>用 KL 散度约束动作概率的变化。评测前锁定模型和题序，只有终局有效且买对商品才算成功。</p></div>
+</section>
+<section class="study">
+ <nav aria-label="实验切换">
+  <button data-study="supp">168 题补充评测</button><button data-study="kl">50 题 KL 复现</button>
+  <button data-study="scale">50 题采样对照</button><button data-study="blind">200 题早期盲测</button>
+ </nav>
+ <div class="filters"><h2 id="title"></h2>
+  <div class="controls" role="group" aria-label="选择对照策略"><button id="control">对比不加 KL</button><button id="sft">对比 SFT</button></div>
+  <span class="print">严格成功率</span>
+ </div>
+ <p id="detail" class="note"></p>
+ <div aria-live="polite" aria-atomic="true">
+  <div id="values" class="metrics"></div>
+  <table aria-label="按种子比较成功题数"><thead><tr><th>种子</th><th id="left"></th><th id="right"></th><th class="pair">新增 / 丢失</th><th>净增题数</th></tr></thead><tbody></tbody></table>
+  <p class="takeaway" id="takeaway"></p>
+ </div>
+ <div class="flex more"><span class="note">95% 区间按题重采样 2,000 次，同一题的各个种子始终一起抽取。</span><a id="source">实验报告 ↗</a></div>
+</section>
+<section class="evidence">
+ <div><h3>训练信号增加，单位时间收益如何？</h3><p>六层 LoRA 对照中，分层采样把有效组从 <b>334/432 提高到 366/432</b>，耗时也增长 9.8%。两组每小时均约 271 个有效组。</p></div>
+ <div><h3>为什么保留原来的默认策略？</h3><p>早期末层 LoRA 的 200 题盲测中，独立与分层采样均为 <b>57.67%</b>。后续模型使用不同评测集，不能跨集合计算提升。</p></div>
+</section>
+<footer><div>基于 <a href="https://github.com/YYHDBL/shopping-grpo-longhorizon/tree/4ed73020e1d7d07eb93e7375a4606b0901d3cded">Shopping-GRPO</a> 任务接口与 <a href="https://github.com/ShopAgent-Team/ShopSimulator">ShopSimulator</a> 环境</div><span><a href="https://github.com/XCSCY/BudgetGRPO/blob/main/docs/method.md">算法说明</a><a href="https://github.com/XCSCY/BudgetGRPO/blob/main/docs/supplement-lock.json">冻结清单</a></span></footer>
+</main>
+<script type="application/json" id="data">
+{"supp":{"tasks":168,"pair":{"rows":[[42,127,125,4,6],[43,107,130,28,5],[44,131,127,1,5]],"ci":[0.00992063492063492,0.057539682539682536]},"sft":{"rows":[[42,126,125,6,7],[43,126,130,11,7],[44,126,127,5,4]],"ci":[-0.023809523809523808,0.041666666666666664]}},"kl":{"tasks":50,"pair":{"rows":[[42,28,28,0,0],[44,26,28,3,1]],"ci":[-0.02,0.06]},"sft":{"rows":[[42,27,28,1,0],[44,27,28,3,2]],"ci":[-0.03,0.08]}},"scale":{"tasks":50,"pair":{"rows":[[42,29,29,0,0],[43,18,27,10,1],[44,29,27,2,4]],"ci":[0.0,0.09333333333333332]}},"blind":{"tasks":200,"pair":{"rows":[[42,118,112,0,6],[43,110,116,9,3],[44,118,118,2,2]],"ci":[-0.011666666666666665,0.011666666666666665]}}}
+</script>
+<script>
+const $=selector=>document.querySelector(selector);
+const data=JSON.parse($('#data').textContent);
+const studies={
+ supp:['168 题补充评测 · KL 约束的影响','六层 LoRA，分层采样。教师成功轨迹筛选的样本，结论限于这批题。','supplement',
+       '净增 17 次成功，其中种子 43 增加 23 次，另外两个种子合计减少 6 次。SFT 起点为 75.00%，加入 KL 后仅高 0.79 个百分点，尚无稳定超越起点的证据。',
+       'SFT 只评测一次。三个种子分别与同一份结果配对，合计净增 4 次成功。差值区间包含零，尚无稳定超越 SFT 的证据。'],
+ kl:['同样的改善能否在其他种子上复现？','六层 LoRA，分层采样。仅看后续复现的 42 和 44，排除探索种子 43。','kl-replication',
+     '种子 42 持平，44 多成功 2 题。没有达到两个新种子均提高的预定标准。加 KL 后，训练轮次总耗时增加约 9.6%。',
+     '两个种子与同一份 SFT 结果配对，各净增 1 题。SFT 与不加 KL 的平均成功率相同，但买对的任务有差异，逐题配对区间也随之变化。'],
+ scale:['固定轨迹预算下，分层采样有帮助吗？','六层 LoRA，学习率 5e-5。两组各采集 1,728 条训练轨迹，在同一批验证题上比较。','cloud-scale',
+        '三个种子分别净增 0、9、-2 题。去掉种子 43 后，分层采样平均低 2 个百分点。这里的基线是独立采样，SFT 起点为 54.00%。'],
+ blind:['平均成功率持平，买对的题也相同吗？','早期末层 LoRA，Final-200 Clean。每组 600 次观测，无效终局计失败。','results',
+        '两组均成功 346 次。种子 42 和 43 的变化方向相反，种子 44 新增和丢失各 2 题。平均值持平仍可能伴随决策变化。']
+};
+let active='supp';
+const signed=n=>n>0?'+'+n:String(n);
+const pct=x=>(100*x).toFixed(2)+'%';
+const pp=x=>(x>0?'+':'')+(x*100).toFixed(2);
+const tone=x=>x<0?'negative':x>0?'positive':'';
+$('#budget').innerHTML=[4,2,6,4,4,4].map(n=>'<div class="col">'+n+'<i></i>'.repeat(n)+'</div>').join('');
+function draw(key,base=false){
+ active=key;
+ const [title,detail,file,summary,other]=studies[key], study=data[key];
+ const {rows,ci}=base?study.sft:study.pair;
+ const n=study.tasks, total=n*rows.length, sum=i=>rows.reduce((s,r)=>s+r[i],0);
+ const a=sum(1),b=sum(2),gap=(b-a)/total;
+ const left=base?'SFT':study.sft?'不加 KL':'独立采样',right=study.sft?'加 KL':'分层采样';
+ $('nav').querySelectorAll('button').forEach(btn=>btn.setAttribute('aria-pressed',btn.dataset.study===key));
+ $('.controls').hidden=!study.sft;
+ $('#sft').setAttribute('aria-pressed',base);
+ $('#control').setAttribute('aria-pressed',!base);
+ $('#title').textContent=title;
+ $('#detail').textContent=detail;
+ $('#left').textContent=left;$('#right').textContent=right;
+ const metric=(name,x)=>{
+   // The same SFT evaluation is paired with every seed. Count it once in the card.
+   const copies=name==='SFT'?rows.length:1;
+   return '<div><small>'+name+'</small><strong>'+pct(x/total)+'</strong><small>'+(x/copies)+' / '+(total/copies)+' 次成功</small></div>';
+ };
+ $('#values').innerHTML=metric(left,a)+metric(right,b)+'<div><small>成功率差</small><strong class="'+tone(gap)+'">'+pp(gap)+'<em>个百分点</em></strong><small>95% 区间　'+pp(ci[0])+' 至 '+pp(ci[1])+'</small></div>';
+ const limit=Math.max(1,...rows.map(r=>Math.abs(r[2]-r[1])));
+ $('tbody').innerHTML=rows.map(([seed,x,y,w,l])=>{
+   const delta=y-x,width=47*Math.abs(delta)/limit;
+   return '<tr><th scope="row">'+seed+'</th><td>'+x+'/'+n+'</td><td>'+y+'/'+n+'</td><td>'+w+' / '+l+'</td><td><div class="diff"><span class="track" aria-hidden="true"><i class="bar '+(delta<0?'minus':'')+'" style="width:'+width+'%;left:'+(delta<0?50-width:50)+'%"></i></span><b class="'+tone(delta)+'">'+signed(delta)+'</b></div></td></tr>';
+ }).join('');
+ $('#takeaway').textContent=base?other:summary;
+ $('#source').href='https://github.com/XCSCY/BudgetGRPO/blob/main/docs/'+file+'.md';
+}
+document.querySelectorAll('nav button').forEach(btn=>btn.onclick=()=>draw(btn.dataset.study));
+$('#control').onclick=()=>draw(active);
+$('#sft').onclick=()=>draw(active,true);
+draw(active);
+</script>
+</body>
+</html>

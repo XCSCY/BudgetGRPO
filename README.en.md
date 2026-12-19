@@ -1,8 +1,10 @@
 # BudgetGRPO
 
-[中文](README.md) · [Method](docs/method.md) · [Training guide](docs/run.md) · [Cloud experiment](docs/cloud-scale.md) · [Held-out study](docs/results.md)
+[中文](README.md) · [One-page brief (Chinese)](docs/BudgetGRPO.pdf) · [Offline dashboard (Chinese, download and open locally)](docs/overview.html) · [Method](docs/method.md) · [Training guide](docs/run.md) · [Cloud experiment](docs/cloud-scale.md) · [Held-out study](docs/results.md)
 
 How many times should a shopping agent try each task? BudgetGRPO selects tasks from reward history and generation cost, then allocates 2–8 attempts per task within a fixed rollout budget. A group provides a relative learning signal when all rewards are valid and at least two differ.
+
+The project uses the [Shopping-GRPO task interface](https://github.com/YYHDBL/shopping-grpo-longhorizon/tree/4ed73020e1d7d07eb93e7375a4606b0901d3cded) and ShopSimulator. This repository implements adaptive scheduling, task-weighted policy updates and paired evaluation for Qwen3.5-2B.
 
 ## What changed on ShopSimulator?
 
@@ -29,13 +31,15 @@ How many times should a shopping agent try each task? BudgetGRPO selects tasks f
 
 The independent arm regressed on seed 43. Excluding that seed reverses the comparison to −2 points. We retain all seeds in the main estimate and keep stratification optional. [Per-seed results](docs/cloud-scale.json) · [Paired estimates and timing](docs/cloud-scale-audit.json)
 
-**Earlier held-out study.** Six different last-block adapters were frozen under a [paired protocol](docs/evaluation.md). Each arm succeeded in 346 of 600 evaluations on Final-200 Clean. The paired 95% interval for the difference was −1.17 to +1.17 points. The six-block models did not use this split. [Held-out results](docs/heldout-review.json) · [Offline dashboard](docs/results.html)
+**Earlier held-out study.** Six different last-block adapters were frozen under a [paired protocol](docs/evaluation.md). Each arm succeeded in 346 of 600 evaluations on Final-200 Clean. The paired 95% interval for the difference was −1.17 to +1.17 points. The six-block models did not use this split. [Held-out results](docs/heldout-review.json) · [Held-out dashboard](docs/results.html)
 
-## Implementation
+## How sensitive are the results to the baseline?
 
 On [168 supplementary tasks](docs/supplement.md), stratified sampling with KL scored 75.79%, compared with 72.42% without KL and 75.00% for SFT. Seed 43 gained 23 successes while seeds 42 and 44 lost two and four. The task-paired 95% interval against SFT was −2.38 to +4.17 percentage points. These tasks were selected for successful teacher demonstrations and are reported separately from the original held-out study.
 
 The [exploratory KL study](docs/decision-study.md) found five additional stratified successes on seed 43. In the [replication](docs/kl-replication.md), seed 42 tied and seed 44 gained two successes. Across these two seeds, stratified success rose from 54% to 56% with a paired 95% interval of −2 to +6 percentage points. Training time increased by 9.6%. KL remains off by default.
+
+## Implementation
 
 The [scheduler](budgetgrpo/core.py) commits to a budget before rollout. The [PyTorch update](budgetgrpo/policy.py) weights tasks equally and scores generated actions. The [shopping integration](budgetgrpo/shopping.py) checks split identities, and the [paired analysis](budgetgrpo/study.py) resamples whole tasks.
 
